@@ -16,7 +16,7 @@ case "${1:-}" in
     docker build -f packages/paper/Dockerfile -t "$IMAGE" .
     ;;
   prepare)
-    mkdir -p "$PDIR/data"
+    mkdir -p "$PDIR/data" "$PDIR/ctl"
     if [ ! -f "$PDIR/.env" ]; then
       umask 077
       grep '^DATABASE_URL=' "$ROOT/collector/.env" > "$PDIR/.env"
@@ -29,7 +29,7 @@ case "${1:-}" in
     if docker ps -a --format '{{.Names}}' | grep -qx algo-paper; then docker rm -f algo-paper >/dev/null; fi
     docker run -d --name algo-paper --restart unless-stopped --network "$NET" \
       --env-file "$PDIR/.env" --user "$UIDGID" \
-      -v "$PDIR/data:/data" \
+      -v "$PDIR/data:/data" -v "$PDIR/ctl:/ctl" \
       --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
       --memory 768m --pids-limit 128 \
       --log-opt max-size=10m --log-opt max-file=3 \
@@ -61,7 +61,7 @@ DASH_PASS_SHA256=%s
     ;;
   dash-start)
     if docker ps -a --format '{{.Names}}' | grep -qx algo-dashboard; then docker rm -f algo-dashboard >/dev/null; fi
-    docker run -d --name algo-dashboard --restart unless-stopped --network "$NET"       -p 8080:8080 --env-file "$PDIR/dashboard.env" -e PORT=8080 --user "$UIDGID"       -v "$PDIR/data:/data:ro"       --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges       --memory 256m --pids-limit 64       --log-opt max-size=10m --log-opt max-file=3       "$IMAGE" ../../node_modules/.bin/tsx src/cli.ts serve
+    docker run -d --name algo-dashboard --restart unless-stopped --network "$NET"       -p 8080:8080 --env-file "$PDIR/dashboard.env" -e PORT=8080 --user "$UIDGID"       -v "$PDIR/data:/data:ro" -v "$PDIR/ctl:/ctl"       --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges       --memory 256m --pids-limit 64       --log-opt max-size=10m --log-opt max-file=3       "$IMAGE" ../../node_modules/.bin/tsx src/cli.ts serve
     ;;
   dash-stop) docker stop algo-dashboard ;;
   dash-logs) docker logs --tail "${2:-50}" algo-dashboard ;;

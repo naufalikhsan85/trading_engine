@@ -13,7 +13,7 @@ COPY packages/contracts packages/contracts
 RUN npm run build -w @algo/contracts
 
 FROM node:22-bookworm-slim
-ENV NODE_ENV=production PAPER_DATA_DIR=/data
+ENV NODE_ENV=production PAPER_DATA_DIR=/data PAPER_CTL_DIR=/ctl
 WORKDIR /app
 COPY --from=build /app/node_modules node_modules
 COPY package.json tsconfig.base.json ./
@@ -23,7 +23,7 @@ COPY packages/strategy packages/strategy
 COPY packages/executor packages/executor
 COPY packages/paper packages/paper
 # named volumes inherit this directory's owner on first use
-RUN mkdir -p /data && chown node:node /data
+RUN mkdir -p /data /ctl && chown node:node /data /ctl
 # tsx resolves @algo/* through packages/paper/tsconfig.json paths, so run from the package directory
 WORKDIR /app/packages/paper
 USER node

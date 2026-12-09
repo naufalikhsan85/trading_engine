@@ -43,7 +43,7 @@ services:
     depends_on: { db: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
-    volumes: [paperdata:/data]
+    volumes: [paperdata:/data, ctl:/ctl]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -58,7 +58,7 @@ services:
       PORT: "8080"
       DASH_USER: ${DASH_USER:-ops}
       DASH_PASS_SHA256: ${DASH_PASS_SHA256:?set DASH_PASS_SHA256}
-    volumes: [paperdata:/data:ro]
+    volumes: [paperdata:/data:ro, ctl:/ctl]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -77,4 +77,4 @@ services:
       - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddydata:/data
 
-volumes: { pgdata: {}, paperdata: {}, caddydata: {} }
+volumes: { pgdata: {}, paperdata: {}, ctl: {}, caddydata: {} }
