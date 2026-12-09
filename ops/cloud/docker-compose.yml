@@ -1,6 +1,11 @@
 # PAPER ONLY stack for a single cloud VM (Ubuntu + Docker). No exchange keys anywhere.
 # Usage: copy .env.example to .env, fill it, then: docker compose up -d --build
 name: algo
+# Storage-frugal: every service rotates its logs (10 MB x 3) and Postgres caps its WAL.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
 services:
   db:
     image: postgres:16-alpine
@@ -9,6 +14,9 @@ services:
       POSTGRES_DB: algo_trading
       POSTGRES_USER: algo
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_wal_size=256MB", "-c", "min_wal_size=64MB",
+              "-c", "wal_compression=on", "-c", "synchronous_commit=off", "-c", "log_min_duration_statement=5000"]
+    logging: *logging
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U algo -d algo_trading"]
@@ -18,6 +26,7 @@ services:
   collector:
     build: { context: ../.., dockerfile: packages/data-collector/Dockerfile }
     restart: unless-stopped
+    logging: *logging
     depends_on: { db: { condition: service_healthy } }
     env_file: collector.env
     environment:
@@ -30,6 +39,7 @@ services:
   paper:
     build: { context: ../.., dockerfile: packages/paper/Dockerfile }
     restart: unless-stopped
+    logging: *logging
     depends_on: { db: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
@@ -42,6 +52,7 @@ services:
   dashboard:
     build: { context: ../.., dockerfile: packages/paper/Dockerfile }
     restart: unless-stopped
+    logging: *logging
     command: ["../../node_modules/.bin/tsx", "src/cli.ts", "serve"]
     environment:
       PORT: "8080"
@@ -57,6 +68,7 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *logging
     depends_on: [dashboard]
     ports: ["80:80", "443:443"]
     environment:

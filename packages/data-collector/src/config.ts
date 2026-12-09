@@ -38,6 +38,8 @@ const envSchema = z.object({
   MARKETDATA_RETENTION_DAYS: z.coerce.number().positive().default(7),
   /** Order book snapshots and trades (small, needed for execution research); defaults to MARKETDATA_RETENTION_DAYS. */
   MARKETDATA_BOOK_TRADES_RETENTION_DAYS: z.coerce.number().positive().optional(),
+  /** Sub-hour candles (1m/5m/15m) older than this are deleted; 0 = keep forever. Hourly and up are always kept. */
+  MARKETDATA_INTRADAY_CANDLE_RETENTION_DAYS: z.coerce.number().min(0).default(0),
   MARKETDATA_TICKER_SAMPLE_MS: z.coerce.number().int().positive().default(10_000),
   MARKETDATA_BOOK_SAMPLE_MS: z.coerce.number().int().positive().default(5_000),
 
@@ -83,6 +85,7 @@ export interface CollectorConfig {
   intervals: CandleInterval[];
   retentionDays: number;
   bookTradesRetentionDays: number;
+  intradayCandleRetentionDays: number;
   tickerSampleMs: number;
   bookSampleMs: number;
   healthPort: number;
@@ -137,6 +140,7 @@ export function parseConfig(env: Record<string, string | undefined>): CollectorC
     intervals: e.MARKETDATA_INTERVALS as CandleInterval[],
     retentionDays: e.MARKETDATA_RETENTION_DAYS,
     bookTradesRetentionDays: e.MARKETDATA_BOOK_TRADES_RETENTION_DAYS ?? e.MARKETDATA_RETENTION_DAYS,
+    intradayCandleRetentionDays: e.MARKETDATA_INTRADAY_CANDLE_RETENTION_DAYS,
     tickerSampleMs: e.MARKETDATA_TICKER_SAMPLE_MS,
     bookSampleMs: e.MARKETDATA_BOOK_SAMPLE_MS,
     healthPort: e.HEALTH_PORT,

@@ -168,7 +168,7 @@ async function main(): Promise<void> {
 
   timers.push(
     setInterval(() => {
-      void purgeOld(db, log, cfg.retentionDays, Date.now(), cfg.bookTradesRetentionDays).catch((err) => log.error({ err }, 'retention failed'));
+      void purgeOld(db, log, cfg.retentionDays, Date.now(), cfg.bookTradesRetentionDays, cfg.intradayCandleRetentionDays).catch((err) => log.error({ err }, 'retention failed'));
     }, HOUR),
   );
   if (useIndodax) {
