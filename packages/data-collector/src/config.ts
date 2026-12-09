@@ -36,6 +36,8 @@ const envSchema = z.object({
   BINANCE_WS_ROTATE_MS: z.coerce.number().int().min(10_000).default(23 * 3_600_000),
   MARKETDATA_INTERVALS: csv('1m,5m,15m,1h,4h,1d'),
   MARKETDATA_RETENTION_DAYS: z.coerce.number().positive().default(7),
+  /** Order book snapshots and trades (small, needed for execution research); defaults to MARKETDATA_RETENTION_DAYS. */
+  MARKETDATA_BOOK_TRADES_RETENTION_DAYS: z.coerce.number().positive().optional(),
   MARKETDATA_TICKER_SAMPLE_MS: z.coerce.number().int().positive().default(10_000),
   MARKETDATA_BOOK_SAMPLE_MS: z.coerce.number().int().positive().default(5_000),
 
@@ -80,6 +82,7 @@ export interface CollectorConfig {
   wsRotateMs: number;
   intervals: CandleInterval[];
   retentionDays: number;
+  bookTradesRetentionDays: number;
   tickerSampleMs: number;
   bookSampleMs: number;
   healthPort: number;
@@ -133,6 +136,7 @@ export function parseConfig(env: Record<string, string | undefined>): CollectorC
     wsRotateMs: e.BINANCE_WS_ROTATE_MS,
     intervals: e.MARKETDATA_INTERVALS as CandleInterval[],
     retentionDays: e.MARKETDATA_RETENTION_DAYS,
+    bookTradesRetentionDays: e.MARKETDATA_BOOK_TRADES_RETENTION_DAYS ?? e.MARKETDATA_RETENTION_DAYS,
     tickerSampleMs: e.MARKETDATA_TICKER_SAMPLE_MS,
     bookSampleMs: e.MARKETDATA_BOOK_SAMPLE_MS,
     healthPort: e.HEALTH_PORT,

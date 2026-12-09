@@ -167,7 +167,7 @@ async function main(): Promise<void> {
 
   timers.push(
     setInterval(() => {
-      void purgeOld(db, log, cfg.retentionDays).catch((err) => log.error({ err }, 'retention failed'));
+      void purgeOld(db, log, cfg.retentionDays, Date.now(), cfg.bookTradesRetentionDays).catch((err) => log.error({ err }, 'retention failed'));
     }, HOUR),
   );
   timers.push(setInterval(() => log.info(health.snapshot(), 'health'), 60_000));
