@@ -4,6 +4,8 @@ import type { Bar } from '@algo/strategy';
 import type { OrderBook } from '@algo/executor';
 import { defaultConfig, LEGACY_FEES } from './config.js';
 import { runTick } from './loop.js';
+import fs from 'node:fs';
+import { renderDashboard } from './dashboard.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
 
 /**
@@ -60,6 +62,12 @@ if (cmd === 'init') {
   for (const r of st.reports.slice(-10)) {
     console.log(`${r.asOf ?? '-'} ${r.skipped ? `SKIP(${r.skipped})` : `regime=${r.regime} macro=${r.macroOk} target=[${r.target.join(',')}]`} equity=${r.equityIdr} reserve=${r.reserveRatio} alloc=${r.cryptoAllocation} reconciled=${r.reconciled}`);
   }
+} else if (cmd === 'dashboard') {
+  const st = loadState(stateFile);
+  if (!st) throw new Error(`no state at ${stateFile}`);
+  const out = flag('out') ?? 'paper-dashboard.html';
+  fs.writeFileSync(out, renderDashboard(st, Date.now()));
+  console.log(`wrote ${out}`);
 } else if (cmd === 'tick') {
   const url = dbUrl();
   if (!url) throw new Error('DATABASE_URL required (read-only access to md_* is enough)');
@@ -94,5 +102,5 @@ if (cmd === 'init') {
     await close();
   }
 } else {
-  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report   (flags: --state=file --env=file --db-host=ip)');
+  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report | dashboard --out=file.html   (flags: --state=file --env=file --db-host=ip)');
 }
