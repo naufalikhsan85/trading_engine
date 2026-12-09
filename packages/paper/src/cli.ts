@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import { createPgReader } from '@algo/strategy';
 import type { Bar } from '@algo/strategy';
 import type { OrderBook } from '@algo/executor';
@@ -17,6 +17,14 @@ const [cmd = 'help', ...rest] = process.argv.slice(2);
 const flag = (k: string): string | undefined => rest.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
 const has = (k: string): boolean => rest.includes(`--${k}`);
 const stateFile = flag('state') ?? 'paper-state.json';
+const envFile = flag('env');
+dotenv.config({ ...(envFile ? { path: envFile } : {}), quiet: true });
+/** --db-host=IP swaps only the host of DATABASE_URL (the VM's address changed once; the rest stays in the env file). */
+function dbUrl(): string | undefined {
+  const u = process.env.DATABASE_URL;
+  const h = flag('db-host');
+  return u && h ? u.replace(/@[^:/]+(:\d+\/)/, `@${h}$1`) : u;
+}
 const DAY = 86_400_000;
 const STABLES = new Set(['usdt', 'usdc', 'dai', 'tusd', 'busd', 'xaut', 'paxg']);
 
@@ -53,7 +61,7 @@ if (cmd === 'init') {
     console.log(`${r.asOf ?? '-'} ${r.skipped ? `SKIP(${r.skipped})` : `regime=${r.regime} macro=${r.macroOk} target=[${r.target.join(',')}]`} equity=${r.equityIdr} reserve=${r.reserveRatio} alloc=${r.cryptoAllocation} reconciled=${r.reconciled}`);
   }
 } else if (cmd === 'tick') {
-  const url = process.env.DATABASE_URL;
+  const url = dbUrl();
   if (!url) throw new Error('DATABASE_URL required (read-only access to md_* is enough)');
   const { reader, close } = createPgReader(url);
   try {
@@ -86,5 +94,5 @@ if (cmd === 'init') {
     await close();
   }
 } else {
-  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report   (flags: --state=file)');
+  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report   (flags: --state=file --env=file --db-host=ip)');
 }
