@@ -70,7 +70,7 @@ services:
     restart: unless-stopped
     logging: *logging
     depends_on: [dashboard]
-    ports: ["80:80", "443:443"]
+    ports: ["80:80", "443:443", "8443:443"]
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN (or the server IP with CADDYFILE=Caddyfile.ip)}
     volumes:
