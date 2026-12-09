@@ -50,13 +50,16 @@ async function fetchBook(symbol: string): Promise<OrderBook | null> {
 }
 
 
+/** Pairs that are collected for monitoring but never traded (HART: ~7% spread, thin volume). */
+const EXCLUDED = new Set((process.env.PAPER_EXCLUDE ?? 'hart_idr').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
+
 async function loadMarket(now: number) {
   const url = dbUrl();
   if (!url) throw new Error('DATABASE_URL required (read-only access to md_* is enough)');
   const { reader, close } = createPgReader(url);
   try {
     const syms = (await reader.listSymbols('indodax')).filter(
-      (s) => s.quote.toUpperCase() === 'IDR' && s.status === 'trading' && s.stepSize && s.minNotional && !STABLES.has(s.base.toLowerCase()),
+      (s) => s.quote.toUpperCase() === 'IDR' && s.status === 'trading' && s.stepSize && s.minNotional && !STABLES.has(s.base.toLowerCase()) && !EXCLUDED.has(s.symbol),
     );
     const bars = new Map<string, Bar[]>();
     const liquidity = new Map<string, number>();
