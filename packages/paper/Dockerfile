@@ -22,6 +22,8 @@ COPY --from=build /app/packages/contracts/dist packages/contracts/dist
 COPY packages/strategy packages/strategy
 COPY packages/executor packages/executor
 COPY packages/paper packages/paper
+# named volumes inherit this directory's owner on first use
+RUN mkdir -p /data && chown node:node /data
 # tsx resolves @algo/* through packages/paper/tsconfig.json paths, so run from the package directory
 WORKDIR /app/packages/paper
 USER node

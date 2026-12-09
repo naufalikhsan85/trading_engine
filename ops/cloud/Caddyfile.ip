@@ -1,0 +1,6 @@
+# No domain yet: serve on the server IP with a self-signed certificate (encrypted, browser shows a warning once).
+https://{$DOMAIN} {
+	tls internal
+	encode gzip
+	reverse_proxy dashboard:8080
+}

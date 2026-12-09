@@ -60,9 +60,9 @@ services:
     depends_on: [dashboard]
     ports: ["80:80", "443:443"]
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN}
+      DOMAIN: ${DOMAIN:?set DOMAIN (or the server IP with CADDYFILE=Caddyfile.ip)}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddydata:/data
 
 volumes: { pgdata: {}, paperdata: {}, caddydata: {} }
