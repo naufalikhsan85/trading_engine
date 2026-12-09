@@ -17,6 +17,7 @@ describe('renderDashboard', () => {
     expect(html).toContain('IDR reserve');
     expect(html).toContain('100.0%');
     expect(html).not.toContain('<script');
+    expect(html).not.toContain('data-action');
     expect(html).toContain('viewport');
   });
   it('shows positions, P&L sign, and escapes untrusted text', () => {
@@ -29,5 +30,22 @@ describe('renderDashboard', () => {
     expect(html).toContain('+Rp250.000');
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;img');
+  });
+
+  it('live view adds control, system health, nonce script; paused shows the banner', () => {
+    const s = st([rep({}), rep({ asOf: '2026-12-09' })]);
+    const html = renderDashboard(s, Date.UTC(2026, 11, 10), {
+      control: { paused: true, tickRequestId: 't1', flattenRequestId: null, log: [{ at: 1, action: 'pause', by: 'ops' }] },
+      ack: { handledTick: null, handledFlatten: null, last: null },
+      heartbeat: { at: Date.UTC(2026, 11, 10) - 30_000, result: 'ok', universe: 25, newestBar: '2026-12-09' },
+      disk: { totalBytes: 30e9, freeBytes: 20e9 },
+      nonce: 'abc123',
+    });
+    expect(html).toContain('New entries paused');
+    expect(html).toContain('data-action="resume"');
+    expect(html).toContain('Tick requested');
+    expect(html).toContain('nonce="abc123"');
+    expect(html).toContain('daemon alive');
+    expect(html).toContain('33% used');
   });
 });

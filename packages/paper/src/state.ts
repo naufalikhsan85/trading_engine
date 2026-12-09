@@ -13,6 +13,8 @@ export interface TickReport {
   at: number;
   asOf: string | null;
   skipped?: string;
+  /** Operator pause was active for this tick. */
+  paused?: boolean;
   regime: string | null;
   macroOk: boolean | null;
   tradeable: boolean | null;

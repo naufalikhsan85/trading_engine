@@ -14,6 +14,8 @@ export interface TickInput {
   /** symbol -> trailing quote volume known at the last bar (for the liquidity filter). */
   liquidity: ReadonlyMap<string, number>;
   fetchBook: (symbol: string) => Promise<OrderBook | null>;
+  /** Operator pause: no NEW entries (exits and stops are never blocked). */
+  paused?: boolean;
 }
 
 /** Price you would actually get selling `qty` into the bids (VWAP); falls back to the worst level if shallow. */
@@ -169,7 +171,7 @@ export async function runTick(rt: Runtime, cfg: PaperRunConfig, inp: TickInput):
           dayNetFlow: st.externalFlow.sub(rt.day.startExternalFlow),
           maxSignalAgeMs: cfg.maxSignalAgeMs,
           reconciled: rt.coord.isReconciled(),
-          haltNewBuys: false,
+          haltNewBuys: inp.paused === true,
         };
         const d = evaluateBuy(
           { venue: 'indodax', symbol: sym, entryPrice: ask, stopPrice: stop, stepSize: meta.stepSize, minNotional: meta.minNotional, signalAt: decision.asOf + DAY },
@@ -199,12 +201,64 @@ export async function runTick(rt: Runtime, cfg: PaperRunConfig, inp: TickInput):
       regime: decision.regime,
       macroOk: decision.macroOk,
       tradeable: decision.tradeable,
+      paused: inp.paused === true,
       target: decision.target,
       ranked: decision.ranked.slice(0, 5).map((r) => ({ symbol: r.symbol, rs: Number(r.rs.toFixed(4)) })),
       reconciled: rt.coord.isReconciled(),
       mismatches: rec1.mismatches.map((m) => `${m.kind}: ${m.detail}`),
     }),
   );
+}
+
+/**
+ * Operator "close everything" (paper): cancels open buys and sells every position into the bids, independent of
+ * the daily bar. Deterministic client order ids per request, so a retry cannot double-sell.
+ */
+export async function runFlatten(
+  rt: Runtime,
+  cfg: PaperRunConfig,
+  inp: { now: number; fetchBook: (symbol: string) => Promise<OrderBook | null> },
+  requestId: string,
+): Promise<TickReport> {
+  const warnings: string[] = [];
+  const actions: TickReport['actions'] = [];
+  rt.books.clear();
+  const held = [...rt.ledger.state().positions.keys()];
+  const openBuys = rt.coord.exportJournal().filter((t) => t.state !== 'terminal' && t.intent.side === 'buy');
+  for (const s of new Set([...held, ...openBuys.map((t) => t.intent.symbol)])) {
+    const b = await inp.fetchBook(s);
+    if (b) rt.books.set(s, b);
+    else warnings.push(`no order book for ${s}`);
+  }
+  rt.venue.tick();
+  await rt.coord.sync();
+  for (const t of openBuys) {
+    await rt.coord.cancel(t.intent.clientOrderId);
+    actions.push({ symbol: t.intent.symbol, action: 'cancel_buy', reason: 'manual_flatten' });
+  }
+  await rt.coord.sync();
+  const band = dec(cfg.priceBandRate);
+  for (const p of rt.ledger.state().positions.values()) {
+    const book = rt.books.get(p.symbol);
+    const meta = cfg.markets.get(p.symbol);
+    if (!book || inp.now - book.at > cfg.maxBookAgeMs || book.bids.length === 0) {
+      warnings.push(`flatten ${p.symbol} postponed: no fresh book`);
+      continue;
+    }
+    const qty = floorToStep(p.qty, meta?.stepSize ?? 0);
+    const limit = dec(book.bids[0]![0]).mul(dec(1).sub(band));
+    if (qty.lte(0) || (meta && qty.mul(limit).lt(meta.minNotional))) {
+      warnings.push(`flatten ${p.symbol} impossible: below the exchange minimum (dust)`);
+      continue;
+    }
+    const t = await rt.coord.submit(intent(p.symbol, 'sell', qty, limit, `paper-manual-${requestId}-${p.symbol}-sell`, inp.now, cfg));
+    rt.stops.delete(p.symbol);
+    actions.push({ symbol: p.symbol, action: 'sell', reason: 'manual_flatten', qty: qty.toString(), status: String(t.status) });
+  }
+  await rt.coord.sync();
+  const rec = await rt.coord.reconcile();
+  if (!rec.ok) warnings.push(`reconcile: ${rec.mismatches.map((m) => `${m.kind}(${m.detail})`).join('; ')}`);
+  return record(rt, finish(rt, cfg, inp.now, { warnings, actions, skipped: 'manual_flatten', paused: true, reconciled: rt.coord.isReconciled(), mismatches: rec.mismatches.map((m) => `${m.kind}: ${m.detail}`) }));
 }
 
 function intent(symbol: string, side: 'buy' | 'sell', quantity: Dec, limitPrice: Dec, clientOrderId: string, now: number, cfg: PaperRunConfig): OrderIntent {

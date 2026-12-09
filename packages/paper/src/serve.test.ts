@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, describe, expect, it } from 'vitest';
-import { checkBasic, startServer } from './serve.js';
+import { readControl } from './control.js';
+import { checkBasic, controlRequestAllowed, startServer } from './serve.js';
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const auth = { user: 'ops', passSha256: sha('s3cret-pass') };
@@ -22,26 +23,62 @@ describe('checkBasic', () => {
   });
 });
 
+describe('controlRequestAllowed', () => {
+  it('needs the custom header, JSON, and a matching Origin if present', () => {
+    const ok = { 'x-paper-control': '1', 'content-type': 'application/json', host: 'a.test' };
+    expect(controlRequestAllowed(ok)).toBe(true);
+    expect(controlRequestAllowed({ ...ok, origin: 'https://a.test' })).toBe(true);
+    expect(controlRequestAllowed({ ...ok, origin: 'https://evil.test' })).toBe(false);
+    expect(controlRequestAllowed({ ...ok, 'x-paper-control': undefined })).toBe(false);
+    expect(controlRequestAllowed({ ...ok, 'content-type': 'text/plain' })).toBe(false);
+  });
+});
+
 describe('server', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paper-serve-'));
-  const file = path.join(dir, 'state.json');
-  fs.writeFileSync(file, JSON.stringify({ version: 1, ledgerEvents: [{ type: 'deposit', idr: '10000000' }], journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] }));
-  const srv = startServer({ stateFile: file, port: 0, auth });
+  const ctl = path.join(dir, 'ctl');
+  fs.mkdirSync(ctl);
+  fs.writeFileSync(path.join(dir, 'paper-state.json'), JSON.stringify({ version: 1, ledgerEvents: [{ type: 'deposit', idr: '10000000' }], journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] }));
+  const srv = startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth });
   const port = (srv.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  const A = { Authorization: hdr('ops', 's3cret-pass') };
   afterAll(() => srv.close());
 
-  it('401 without credentials, 200 with them, security headers set, /healthz open', async () => {
-    const base = `http://127.0.0.1:${port}`;
+  it('401 without credentials, 200 with them, CSP nonce + security headers, /healthz open', async () => {
     expect((await fetch(`${base}/`)).status).toBe(401);
-    const ok = await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass') } });
+    const ok = await fetch(`${base}/`, { headers: A });
     expect(ok.status).toBe(200);
-    expect(await ok.text()).toContain('Indodax Paper Monitor');
+    const html = await ok.text();
+    expect(html).toContain('Indodax Paper Monitor');
+    expect(html).toContain('Control');
+    const nonce = /nonce="([^"]+)"/.exec(html)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(ok.headers.get('content-security-policy')).toContain(`'nonce-${nonce}'`);
     expect(ok.headers.get('x-frame-options')).toBe('DENY');
     expect((await fetch(`${base}/healthz`)).status).toBe(200);
-    expect((await fetch(`${base}/state.json`, { headers: { Authorization: hdr('ops', 's3cret-pass') } })).status).toBe(404);
+    expect((await fetch(`${base}/paper-state.json`, { headers: A })).status).toBe(404);
+    expect((await fetch(`${base}/fragment`, { headers: A })).status).toBe(200);
+  });
+
+  it('control: needs auth + CSRF header; pause/resume/tick/flatten are written; unknown actions rejected', async () => {
+    const post = (action: unknown, extra: Record<string, string> = {}) =>
+      fetch(`${base}/api/control`, { method: 'POST', headers: { ...A, 'Content-Type': 'application/json', 'X-Paper-Control': '1', ...extra }, body: JSON.stringify({ action }) });
+    expect((await fetch(`${base}/api/control`, { method: 'POST', body: '{}' })).status).toBe(401);
+    expect((await fetch(`${base}/api/control`, { method: 'POST', headers: { ...A, 'Content-Type': 'application/json' }, body: '{"action":"pause"}' })).status).toBe(403);
+    expect((await post('pause', { Origin: 'https://evil.test' })).status).toBe(403);
+    const r = await post('pause');
+    expect(r.status).toBe(200);
+    expect(readControl(ctl).paused).toBe(true);
+    await new Promise((r2) => setTimeout(r2, 2100));
+    expect((await post('shutdown')).status).toBe(400);
+    await new Promise((r2) => setTimeout(r2, 2100));
+    expect((await post('flatten')).status).toBe(200);
+    expect(readControl(ctl).flattenRequestId).toBeTruthy();
+    expect(readControl(ctl).paused).toBe(true);
   });
 
   it('refuses to start without credentials', () => {
-    expect(() => startServer({ stateFile: file, port: 0, auth: { user: '', passSha256: 'x' } })).toThrow(/refusing/);
+    expect(() => startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth: { user: '', passSha256: 'x' } })).toThrow(/refusing/);
   });
 });

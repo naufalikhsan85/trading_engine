@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrderBook } from '@algo/executor';
 import type { Bar } from '@algo/strategy';
 import { defaultConfig } from './config.js';
-import { runTick } from './loop.js';
+import { runFlatten, runTick } from './loop.js';
 import { initCapital, newRuntime, snapshot } from './state.js';
 import type { Runtime } from './state.js';
 
@@ -160,5 +160,35 @@ describe('paper loop', () => {
     const bars2 = universe(D0);
     const r3 = await runTick(rt2, cfg(), { now: t, bars: bars2, liquidity: liq, fetchBook: bookFrom(bars2, t) });
     expect(r3.reconciled).toBe(true);
+  });
+
+  it('operator pause blocks new entries (HALTED) but the signal is still reported', async () => {
+    const now = D0 + 3_600_000;
+    const rt = newRuntime(cfg(), () => now, null);
+    initCapital(rt, '10000000', now);
+    const bars = universe(D0 - DAY);
+    const r = await runTick(rt, cfg(), { now, bars, liquidity: liq, fetchBook: bookFrom(bars, now), paused: true });
+    expect(r.paused).toBe(true);
+    expect(r.positions).toEqual([]);
+    expect(r.actions.some((a) => a.action === 'buy')).toBe(false);
+    expect(r.actions.some((a) => a.action === 'buy_rejected' && a.reason.includes('HALTED'))).toBe(true);
+  });
+
+  it('operator flatten sells every position, pauses, and a repeated request does not double-sell', async () => {
+    const now = D0 + 3_600_000;
+    const rt = newRuntime(cfg(), () => now, null);
+    initCapital(rt, '10000000', now);
+    const bars = universe(D0 - DAY);
+    const fetchBook = bookFrom(bars, now);
+    await runTick(rt, cfg(), { now, bars, liquidity: liq, fetchBook });
+    expect(rt.ledger.state().positions.size).toBe(1);
+    const r = await runFlatten(rt, cfg(), { now, fetchBook }, 'req1');
+    expect(r.actions.some((a) => a.action === 'sell' && a.reason === 'manual_flatten')).toBe(true);
+    expect(r.paused).toBe(true);
+    rt.venue.tick();
+    await rt.coord.sync();
+    expect(rt.ledger.state().positions.size).toBe(0);
+    const again = await runFlatten(rt, cfg(), { now, fetchBook }, 'req1');
+    expect(again.actions.filter((a) => a.action === 'sell')).toHaveLength(0);
   });
 });

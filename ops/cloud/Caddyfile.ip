@@ -1,4 +1,9 @@
 # No domain yet: serve on the server IP with a self-signed certificate (encrypted, browser shows a warning once).
+# Clients connecting to an IP send no SNI, so the IP is also the default SNI.
+{
+	default_sni {$DOMAIN}
+}
+
 https://{$DOMAIN} {
 	tls internal
 	encode gzip

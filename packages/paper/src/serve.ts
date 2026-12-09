@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
-import { renderDashboard } from './dashboard.js';
+import { CONTROL_ACTIONS, applyAction, readAck, readControl, writeControl, type ControlAction } from './control.js';
+import { renderBody, renderDashboard, type LiveInfo } from './dashboard.js';
 import { loadState } from './state.js';
 
 /** Constant-time comparison of two strings of any length. */
@@ -30,48 +32,138 @@ export function checkBasic(header: string | undefined, auth: Auth): boolean {
 }
 
 export interface ServeOptions {
-  stateFile: string;
+  /** Read-only data dir (paper-state.json, heartbeat.json). */
+  dataDir: string;
+  /** Control dir (control.json written here, ack.json read). */
+  ctlDir: string;
   port: number;
   auth: Auth;
 }
 
 /**
- * Read-only live dashboard: renders the CURRENT paper state on each request (30 s cache). Always behind HTTP
- * Basic auth; refuses to start without credentials. Terminate TLS in front (reverse proxy) before exposing it.
+ * CSRF guard for state-changing requests. Basic auth is sent by the browser automatically, so a cross-site form
+ * could otherwise trigger actions: require a custom header (not sendable cross-site without CORS) and, when the
+ * browser sends an Origin, that it matches the Host.
+ */
+export function controlRequestAllowed(h: http.IncomingHttpHeaders): boolean {
+  if (h['x-paper-control'] !== '1') return false;
+  if (!String(h['content-type'] ?? '').toLowerCase().startsWith('application/json')) return false;
+  const origin = h.origin;
+  if (origin) {
+    try {
+      if (new URL(origin).host !== h.host) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function readBody(req: http.IncomingMessage, max = 512): Promise<string | null> {
+  return new Promise((resolve) => {
+    let body = '';
+    let over = false;
+    req.on('data', (c: Buffer) => {
+      body += c.toString('utf8');
+      if (body.length > max) {
+        over = true;
+        req.destroy();
+      }
+    });
+    req.on('end', () => resolve(over ? null : body));
+    req.on('error', () => resolve(null));
+  });
+}
+
+function live(o: ServeOptions, nonce: string): LiveInfo {
+  let disk: LiveInfo['disk'] = null;
+  try {
+    const s = fs.statfsSync(o.dataDir);
+    disk = { totalBytes: Number(s.blocks) * Number(s.bsize), freeBytes: Number(s.bavail) * Number(s.bsize) };
+  } catch {
+    /* statfs unavailable: panel shows n/a */
+  }
+  let heartbeat: LiveInfo['heartbeat'] = null;
+  try {
+    heartbeat = JSON.parse(fs.readFileSync(`${o.dataDir}/heartbeat.json`, 'utf8')) as LiveInfo['heartbeat'];
+  } catch {
+    /* daemon has not written one yet */
+  }
+  return { control: readControl(o.ctlDir), ack: readAck(o.ctlDir), heartbeat, disk, nonce };
+}
+
+/**
+ * Live monitoring and control page for the PAPER account, behind HTTP Basic auth. Refuses to start without
+ * credentials. Terminate TLS in front (reverse proxy) before exposing it beyond a trusted network.
  */
 export function startServer(o: ServeOptions): http.Server {
   if (!o.auth.user || !/^[0-9a-f]{64}$/i.test(o.auth.passSha256)) throw new Error('refusing to serve without DASH_USER and a 64-hex DASH_PASS_SHA256');
-  let cache: { at: number; html: string } | null = null;
   const fails = new Map<string, { n: number; until: number }>();
-  const srv = http.createServer((req, res) => {
+  let lastControlAt = 0;
+  const base = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' };
+  const srv = http.createServer(async (req, res) => {
     const ip = String(req.socket.remoteAddress ?? '');
     const f = fails.get(ip);
-    const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'" };
     if (f && f.until > Date.now()) {
-      res.writeHead(429, { ...headers, 'Retry-After': '60' }).end('Too many attempts');
+      res.writeHead(429, { ...base, 'Retry-After': '60' }).end('Too many attempts');
       return;
     }
-    if (req.url === '/healthz') {
-      res.writeHead(200, headers).end('ok');
+    const url = (req.url ?? '/').split('?')[0];
+    if (url === '/healthz') {
+      res.writeHead(200, base).end('ok');
       return;
     }
     if (!checkBasic(req.headers.authorization, o.auth)) {
       const n = (f?.n ?? 0) + 1;
       fails.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
-      res.writeHead(401, { ...headers, 'WWW-Authenticate': 'Basic realm="paper monitor", charset="UTF-8"' }).end('Authentication required');
+      res.writeHead(401, { ...base, 'WWW-Authenticate': 'Basic realm="paper monitor", charset="UTF-8"' }).end('Authentication required');
       return;
     }
     fails.delete(ip);
-    if (req.method !== 'GET' || (req.url !== '/' && !req.url?.startsWith('/?'))) {
-      res.writeHead(404, headers).end('Not found');
+    const now = Date.now();
+    const st = loadState(`${o.dataDir}/paper-state.json`);
+
+    if (req.method === 'POST' && url === '/api/control') {
+      const json = { ...base, 'Content-Type': 'application/json' };
+      if (!controlRequestAllowed(req.headers)) {
+        res.writeHead(403, json).end('{"error":"forbidden"}');
+        return;
+      }
+      if (now - lastControlAt < 2000) {
+        res.writeHead(429, json).end('{"error":"too fast"}');
+        return;
+      }
+      const raw = await readBody(req);
+      let action: unknown;
+      try {
+        action = (JSON.parse(raw ?? '') as { action?: unknown }).action;
+      } catch {
+        action = undefined;
+      }
+      if (typeof action !== 'string' || !(CONTROL_ACTIONS as readonly string[]).includes(action)) {
+        res.writeHead(400, json).end('{"error":"unknown action"}');
+        return;
+      }
+      lastControlAt = now;
+      const next = applyAction(readControl(o.ctlDir), action as ControlAction, now, o.auth.user, crypto.randomUUID());
+      writeControl(o.ctlDir, next);
+      console.log(JSON.stringify({ t: new Date(now).toISOString(), event: 'control', action, by: o.auth.user }));
+      res.writeHead(200, json).end(JSON.stringify({ ok: true, paused: next.paused }));
       return;
     }
-    const now = Date.now();
-    if (!cache || now - cache.at > 30_000) {
-      const st = loadState(o.stateFile);
-      cache = { at: now, html: st ? renderDashboard(st, now) : '<!DOCTYPE html><title>No data</title><p>No paper state yet.</p>' };
+
+    if (req.method !== 'GET' || (url !== '/' && url !== '/fragment')) {
+      res.writeHead(404, base).end('Not found');
+      return;
     }
-    res.writeHead(200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' }).end(cache.html);
+    const nonce = crypto.randomBytes(16).toString('base64');
+    const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+    const empty = '<p>No paper state yet.</p>';
+    if (url === '/fragment') {
+      res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderBody(st, now, live(o, nonce)) : empty);
+      return;
+    }
+    res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderDashboard(st, now, live(o, nonce)) : `<!DOCTYPE html><title>No data</title>${empty}`);
   });
   srv.listen(o.port);
   return srv;

@@ -3,8 +3,9 @@ import { createPgReader } from '@algo/strategy';
 import type { Bar } from '@algo/strategy';
 import type { OrderBook } from '@algo/executor';
 import { defaultConfig, LEGACY_FEES } from './config.js';
-import { runTick } from './loop.js';
+import { runFlatten, runTick } from './loop.js';
 import fs from 'node:fs';
+import { readAck, readControl, writeAck } from './control.js';
 import { renderDashboard } from './dashboard.js';
 import { startServer } from './serve.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
@@ -83,7 +84,7 @@ async function loadMarket(now: number) {
   }
 }
 
-async function tickOnce(file: string, dry: boolean) {
+async function tickOnce(file: string, dry: boolean, paused = false) {
   const now = Date.now();
   const { bars, liquidity, markets } = await loadMarket(now);
   const cfg = defaultConfig({ approved: new Set(markets.keys()), markets });
@@ -92,8 +93,22 @@ async function tickOnce(file: string, dry: boolean) {
   const st = loadState(file);
   if (!st) throw new Error(`no state at ${file}; run init first`);
   const rt = newRuntime(cfg, Date.now, st);
-  const report = await runTick(rt, cfg, { now, bars, liquidity, fetchBook });
+  const report = await runTick(rt, cfg, { now, bars, liquidity, fetchBook, paused });
   if (!dry) saveState(file, snapshot(rt));
+  const newest = Math.max(...[...bars.values()].map((b) => (b[b.length - 1] as Bar).time));
+  return Object.assign(report, { _universe: bars.size, _newestBar: new Date(newest).toISOString().slice(0, 10) });
+}
+
+/** Operator "close everything" for the paper account (see runFlatten). */
+async function flattenOnce(file: string, requestId: string) {
+  const now = Date.now();
+  const { markets } = await loadMarket(now);
+  const cfg = defaultConfig({ approved: new Set(markets.keys()), markets });
+  const st = loadState(file);
+  if (!st) throw new Error(`no state at ${file}`);
+  const rt = newRuntime(cfg, Date.now, st);
+  const report = await runFlatten(rt, cfg, { now, fetchBook }, requestId);
+  saveState(file, snapshot(rt));
   return report;
 }
 
@@ -107,37 +122,66 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
  */
 async function daemon(): Promise<void> {
   const dir = flag('data') ?? process.env.PAPER_DATA_DIR ?? '/data';
+  const ctl = process.env.PAPER_CTL_DIR ?? '/ctl';
   const file = `${dir}/paper-state.json`;
-  const beat = (extra: Record<string, unknown>): void => fs.writeFileSync(`${dir}/heartbeat.json`, JSON.stringify({ at: Date.now(), ...extra }));
   let nextTry = 0;
   let last: Record<string, unknown> = { result: 'starting' };
-  log({ event: 'daemon_start', file, mode: 'PAPER' });
+  let extra: Record<string, unknown> = {};
+  const beat = (): void => fs.writeFileSync(`${dir}/heartbeat.json`, JSON.stringify({ at: Date.now(), ...last, ...extra, lastAsOf: loadState(file)?.lastAsOf ?? null }));
+  const publish = (): void => {
+    const after = loadState(file);
+    if (after) fs.writeFileSync(`${dir}/index.html`, renderDashboard(after, Date.now()));
+  };
+  const setAck = (patch: Partial<ReturnType<typeof readAck>>, kind: string, result: string): void =>
+    writeAck(ctl, { ...readAck(ctl), ...patch, last: { at: Date.now(), kind, result } });
+  const runScheduled = async (reason: string): Promise<void> => {
+    const paused = readControl(ctl).paused;
+    try {
+      const r = await tickOnce(file, false, paused);
+      publish();
+      last = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length, paused };
+      extra = { universe: r._universe, newestBar: r._newestBar };
+      log({ event: 'tick', reason, ...last });
+      nextTry = r.skipped ? Date.now() + 30 * 60_000 : 0;
+    } catch (e) {
+      last = { result: 'error', error: String((e as Error).message).slice(0, 300) };
+      log({ event: 'tick_error', reason, ...last });
+      nextTry = Date.now() + 30 * 60_000;
+    }
+  };
+  log({ event: 'daemon_start', file, ctl, mode: 'PAPER' });
   for (;;) {
     const now = Date.now();
     const st = loadState(file);
     if (!st) {
       log({ event: 'no_state', hint: 'copy paper-state.json into the data dir or run init' });
-      beat({ result: 'no_state' });
+      last = { result: 'no_state' };
+      beat();
       await sleep(60_000);
       continue;
     }
-    const wantBar = Math.floor((now - 5 * 60_000) / DAY) * DAY - DAY; // last bar that is final and past the 5-minute grace
-    if (st.lastAsOf !== wantBar && now >= nextTry) {
+    // Operator requests first (written by the dashboard, acknowledged here so the two never share a file).
+    const c = readControl(ctl);
+    const ack = readAck(ctl);
+    if (c.flattenRequestId && c.flattenRequestId !== ack.handledFlatten) {
       try {
-        const r = await tickOnce(file, false);
-        const after = loadState(file);
-        fs.writeFileSync(`${dir}/index.html`, renderDashboard(after ?? st, Date.now()));
-        last = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length };
-        log({ event: 'tick', ...last });
-        nextTry = r.skipped ? Date.now() + 30 * 60_000 : 0;
+        const r = await flattenOnce(file, c.flattenRequestId);
+        publish();
+        setAck({ handledFlatten: c.flattenRequestId }, 'flatten', `${r.actions.filter((a) => a.action === 'sell').length} sell order(s)${r.warnings.length ? `, ${r.warnings.length} warning(s)` : ''}`);
+        log({ event: 'flatten', actions: r.actions.length, warnings: r.warnings });
       } catch (e) {
-        last = { result: 'error', error: String((e as Error).message).slice(0, 300) };
-        log({ event: 'tick_error', ...last });
-        nextTry = Date.now() + 30 * 60_000;
+        setAck({ handledFlatten: c.flattenRequestId }, 'flatten', `error: ${String((e as Error).message).slice(0, 120)}`);
+        log({ event: 'flatten_error', error: String((e as Error).message).slice(0, 300) });
       }
     }
-    beat({ ...last, lastAsOf: loadState(file)?.lastAsOf ?? null });
-    await sleep(15 * 60_000);
+    if (c.tickRequestId && c.tickRequestId !== ack.handledTick) {
+      await runScheduled('operator');
+      setAck({ handledTick: c.tickRequestId }, 'tick', String(last.result));
+    }
+    const wantBar = Math.floor((now - 5 * 60_000) / DAY) * DAY - DAY; // last bar that is final and past the 5-minute grace
+    if (loadState(file)?.lastAsOf !== wantBar && Date.now() >= nextTry) await runScheduled('schedule');
+    beat();
+    await sleep(15_000);
   }
 }
 
@@ -169,7 +213,7 @@ if (cmd === 'init') {
 } else if (cmd === 'serve') {
   const dir = flag('data') ?? process.env.PAPER_DATA_DIR ?? '/data';
   const port = Number(process.env.PORT ?? 8080);
-  startServer({ stateFile: `${dir}/paper-state.json`, port, auth: { user: process.env.DASH_USER ?? '', passSha256: process.env.DASH_PASS_SHA256 ?? '' } });
+  startServer({ dataDir: dir, ctlDir: process.env.PAPER_CTL_DIR ?? '/ctl', port, auth: { user: process.env.DASH_USER ?? '', passSha256: process.env.DASH_PASS_SHA256 ?? '' } });
   console.log(JSON.stringify({ t: new Date().toISOString(), event: 'dashboard_serving', port, auth: 'basic' }));
 } else if (cmd === 'daemon') {
   await daemon();
