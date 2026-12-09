@@ -55,6 +55,10 @@ export class Ledger {
     return true;
   }
 
+  hasReservation(orderId: string): boolean {
+    return this.reserved.has(orderId);
+  }
+
   history(): readonly LedgerEvent[] {
     return this.events;
   }
