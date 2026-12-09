@@ -16,6 +16,12 @@ export interface BacktestOptions {
   costPerTurnover: number;
   /** Skip days before this index so every symbol has had time to build history. */
   startIndex?: number;
+  /**
+   * Point-in-time liquidity: symbol -> (day open time -> trailing avg quote volume known at that day's close).
+   * With `topLiquid`, only the N most liquid symbols (plus the benchmark) are eligible at each rebalance.
+   */
+  liquidity?: ReadonlyMap<string, ReadonlyMap<number, number>>;
+  topLiquid?: number;
 }
 
 export interface BacktestResult {
@@ -60,6 +66,16 @@ export function backtestMomentum(series: ReadonlyMap<string, DailySeries>, opts:
         const n = s.times.findIndex((x) => x > t);
         const end = n === -1 ? s.times.length : n;
         if (end > 0) hist.set(sym, s.closes.slice(0, end));
+      }
+      if (opts.liquidity && opts.topLiquid) {
+        const ranked = [...hist.keys()]
+          .filter((k) => k !== opts.benchmark)
+          .map((k) => [k, opts.liquidity?.get(k)?.get(t) ?? 0] as const)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, opts.topLiquid)
+          .map(([k]) => k);
+        const keep = new Set([...ranked, opts.benchmark]);
+        for (const k of [...hist.keys()]) if (!keep.has(k)) hist.delete(k);
       }
       const sel = selectMomentum(hist, opts.benchmark, opts.params);
       const next = new Map<string, number>();

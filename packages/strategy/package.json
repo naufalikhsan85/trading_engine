@@ -7,7 +7,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "backtest": "tsx src/cli/backtest.ts"
+    "backtest": "tsx src/cli/backtest.ts",
+    "backtest:liquid": "tsx src/cli/backtestLiquid.ts",
+    "backtest:v2": "tsx src/cli/backtestV2.ts",
+    "backtest:v2files": "tsx src/cli/backtestV2Files.ts",
+    "walkforward:v2": "tsx src/cli/walkForwardV2.ts"
   },
   "dependencies": {
     "@algo/contracts": "*",

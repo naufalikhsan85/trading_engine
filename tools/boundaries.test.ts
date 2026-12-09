@@ -39,4 +39,13 @@ describe('plugin boundaries', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it('executor has no path to non-Indodax venues (spec: Indodax is the only execution venue)', () => {
+    const offenders: string[] = [];
+    for (const file of sourceFiles(join(PACKAGES, 'executor', 'src'))) {
+      if (file.endsWith('.test.ts')) continue;
+      if (/binance|bybit|okx|arbitrage|leverage|margin|withdraw(?!al)/i.test(readFileSync(file, 'utf8'))) offenders.push(file);
+    }
+    expect(offenders).toEqual([]);
+  });
 });
