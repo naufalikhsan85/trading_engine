@@ -1,0 +1,68 @@
+# PAPER ONLY stack for a single cloud VM (Ubuntu + Docker). No exchange keys anywhere.
+# Usage: copy .env.example to .env, fill it, then: docker compose up -d --build
+name: algo
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: algo_trading
+      POSTGRES_USER: algo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U algo -d algo_trading"]
+      interval: 15s
+    # no ports published: reachable only inside the compose network
+
+  collector:
+    build: { context: ../.., dockerfile: packages/data-collector/Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    env_file: collector.env
+    environment:
+      DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  paper:
+    build: { context: ../.., dockerfile: packages/paper/Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
+    volumes: [paperdata:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  dashboard:
+    build: { context: ../.., dockerfile: packages/paper/Dockerfile }
+    restart: unless-stopped
+    command: ["../../node_modules/.bin/tsx", "src/cli.ts", "serve"]
+    environment:
+      PORT: "8080"
+      DASH_USER: ${DASH_USER:-ops}
+      DASH_PASS_SHA256: ${DASH_PASS_SHA256:?set DASH_PASS_SHA256}
+    volumes: [paperdata:/data:ro]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    expose: ["8080"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [dashboard]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+
+volumes: { pgdata: {}, paperdata: {}, caddydata: {} }

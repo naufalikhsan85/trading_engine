@@ -1,0 +1,5 @@
+# Automatic HTTPS (Let's Encrypt) for $DOMAIN; only the dashboard is exposed.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy dashboard:8080
+}
