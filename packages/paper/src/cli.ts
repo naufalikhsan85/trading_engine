@@ -6,6 +6,7 @@ import { defaultConfig, LEGACY_FEES } from './config.js';
 import { runTick } from './loop.js';
 import fs from 'node:fs';
 import { renderDashboard } from './dashboard.js';
+import { startServer } from './serve.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
 
 /**
@@ -156,8 +157,13 @@ if (cmd === 'init') {
   const r = await tickOnce(stateFile, has('dry'));
   console.log(JSON.stringify(r, null, 1));
   if (has('dry')) console.log('--dry: state NOT saved');
+} else if (cmd === 'serve') {
+  const dir = flag('data') ?? process.env.PAPER_DATA_DIR ?? '/data';
+  const port = Number(process.env.PORT ?? 8080);
+  startServer({ stateFile: `${dir}/paper-state.json`, port, auth: { user: process.env.DASH_USER ?? '', passSha256: process.env.DASH_PASS_SHA256 ?? '' } });
+  console.log(JSON.stringify({ t: new Date().toISOString(), event: 'dashboard_serving', port, auth: 'basic' }));
 } else if (cmd === 'daemon') {
   await daemon();
 } else {
-  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report | dashboard --out=file.html | daemon (container: tick daily at 00:05 UTC)   (flags: --state=file --env=file --db-host=ip)');
+  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report | dashboard --out=file.html | serve (live dashboard, needs DASH_USER + DASH_PASS_SHA256) | daemon (container: tick daily at 00:05 UTC)   (flags: --state=file --env=file --db-host=ip)');
 }
