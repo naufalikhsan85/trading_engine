@@ -1,0 +1,41 @@
+<%- include('partials/head', { title: 'Opportunities' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">Opportunity Board</h1>
+  <% if (rankings.length === 0) { %>
+    <p class="text-muted">No rankings yet. The scanner will populate this table shortly.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th>Rank</th>
+            <th>Exchange</th>
+            <th>Symbol</th>
+            <th>Opportunity Score</th>
+            <th>Safety Score</th>
+            <th>Confidence Score</th>
+            <th>Final Score</th>
+            <th>Created At</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% rankings.forEach((r) => { %>
+            <tr class="<%= Number(r.finalScore) >= 70 && Number(r.safetyScore) >= 60 && Number(r.confidenceScore) >= 60 ? 'table-success' : '' %>">
+              <td><%= r.rank %></td>
+              <td><%= r.exchange %></td>
+              <td><%= r.symbol %></td>
+              <td><%= r.opportunityScore %></td>
+              <td><%= r.safetyScore %></td>
+              <td><%= r.confidenceScore %></td>
+              <td><%= r.finalScore %></td>
+              <td><%= r.createdAt.toISOString() %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <p class="text-muted small">Highlighted rows meet the entry rules (final &gt;= 70, safety &gt;= 60, confidence &gt;= 60).</p>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

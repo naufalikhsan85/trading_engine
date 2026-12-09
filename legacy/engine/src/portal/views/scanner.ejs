@@ -1,0 +1,46 @@
+<%- include('partials/head', { title: 'Market Scanner' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">Market Scanner</h1>
+  <% if (snapshots.length === 0) { %>
+    <p class="text-muted">No snapshots yet. The scanner will populate this table shortly.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th>Exchange</th>
+            <th>Symbol</th>
+            <th>Bid</th>
+            <th>Ask</th>
+            <th>Spread</th>
+            <th>Volume 24h</th>
+            <th>Volatility</th>
+            <th>Bid Depth</th>
+            <th>Ask Depth</th>
+            <th>Imbalance</th>
+            <th>Snapshot Time</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% snapshots.forEach((s) => { %>
+            <tr>
+              <td><%= s.exchange %></td>
+              <td><%= s.symbol %></td>
+              <td><%= s.bid %></td>
+              <td><%= s.ask %></td>
+              <td><%= s.spread %></td>
+              <td><%= s.volume24h %></td>
+              <td><%= s.volatility %></td>
+              <td><%= s.bidDepth %></td>
+              <td><%= s.askDepth %></td>
+              <td><%= s.imbalance %></td>
+              <td><%= s.snapshotTime.toISOString() %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

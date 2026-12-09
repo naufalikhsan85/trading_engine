@@ -1,0 +1,10 @@
+{
+  "name": "@algo/strategy",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stage 2 (not built yet): reads market data via MarketDataReader, computes features, emits Signal rows.",
+  "dependencies": {
+    "@algo/contracts": "*"
+  }
+}

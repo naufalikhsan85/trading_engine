@@ -1,0 +1,19 @@
+<%- include('partials/head', { title: 'Login' }) %>
+<div class="container" style="max-width: 400px; margin-top: 8rem;">
+  <h1 class="h3 mb-4 text-center">AOH Login</h1>
+  <% if (error) { %>
+  <div class="alert alert-danger"><%= error %></div>
+  <% } %>
+  <form method="post" action="/login">
+    <div class="mb-3">
+      <label class="form-label" for="username">Username</label>
+      <input class="form-control" type="text" id="username" name="username" required autofocus />
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="password">Password</label>
+      <input class="form-control" type="password" id="password" name="password" required />
+    </div>
+    <button class="btn btn-primary w-100" type="submit">Sign in</button>
+  </form>
+</div>
+<%- include('partials/footer') %>

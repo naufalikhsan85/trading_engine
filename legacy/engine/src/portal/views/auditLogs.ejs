@@ -1,0 +1,26 @@
+<%- include('partials/head', { title: 'Audit Logs' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">Audit Logs</h1>
+  <% if (logs.length === 0) { %>
+    <p class="text-muted">No audit log entries recorded yet.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead><tr><th>Event</th><th>Entity</th><th>Message</th><th>Details</th><th>Created At</th></tr></thead>
+        <tbody>
+          <% logs.forEach((l) => { %>
+            <tr>
+              <td><span class="badge bg-secondary"><%= l.eventType %></span></td>
+              <td><%= l.entityType %><% if (l.entityId) { %> #<%= l.entityId %><% } %></td>
+              <td><%= l.message %></td>
+              <td><code><%= l.metadataJson ? JSON.stringify(l.metadataJson) : '' %></code></td>
+              <td><%= l.createdAt.toISOString() %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

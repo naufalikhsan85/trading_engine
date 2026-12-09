@@ -1,0 +1,10 @@
+{
+  "name": "@algo/executor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stage 3 (not built yet): consumes Signal rows, applies risk, places orders. First stage that needs exchange API keys.",
+  "dependencies": {
+    "@algo/contracts": "*"
+  }
+}

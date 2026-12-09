@@ -1,0 +1,56 @@
+<%- include('partials/head', { title: 'Exchange Health' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">Exchange Health</h1>
+
+  <% if (health.length === 0) { %>
+    <p class="text-muted">No health checks recorded yet.</p>
+  <% } else { %>
+    <div class="row mb-4">
+      <% health.forEach((h) => { %>
+        <div class="col-md-3">
+          <div class="card"><div class="card-body">
+            <div class="text-muted small"><%= h.exchange %></div>
+            <div class="h4">
+              <% if (h.status === 'HEALTHY') { %>
+                <span class="badge bg-success">HEALTHY</span>
+              <% } else if (h.status === 'DEGRADED') { %>
+                <span class="badge bg-warning text-dark">DEGRADED</span>
+              <% } else { %>
+                <span class="badge bg-danger">OFFLINE</span>
+              <% } %>
+            </div>
+            <div class="text-muted small mt-1">
+              <% if (h.latencyMs !== null) { %>Latency: <%= h.latencyMs %>ms<% } %>
+            </div>
+            <div class="text-muted small">
+              Last success: <%= h.lastSuccess ? h.lastSuccess.toISOString() : 'never' %>
+            </div>
+          </div></div>
+        </div>
+      <% }) %>
+    </div>
+  <% } %>
+
+  <h2 class="h5 mb-3">Reconciliation Log</h2>
+  <% if (reconciliationLogs.length === 0) { %>
+    <p class="text-muted">No reconciliation runs yet.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead><tr><th>Exchange</th><th>Status</th><th>Details</th><th>Created At</th></tr></thead>
+        <tbody>
+          <% reconciliationLogs.forEach((log) => { %>
+            <tr class="<%= log.status === 'FAILED' ? 'table-danger' : log.status === 'WARNING' ? 'table-warning' : '' %>">
+              <td><%= log.exchange %></td>
+              <td><span class="badge bg-secondary"><%= log.status %></span></td>
+              <td><code><%= JSON.stringify(log.details) %></code></td>
+              <td><%= log.createdAt.toISOString() %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

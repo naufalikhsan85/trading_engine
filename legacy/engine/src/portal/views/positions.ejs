@@ -1,0 +1,45 @@
+<%- include('partials/head', { title: 'Positions' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">
+    Open Positions
+    <% if (paperMode) { %>
+      <span class="badge bg-info align-middle">Paper</span>
+    <% } else { %>
+      <span class="badge bg-danger align-middle">Live</span>
+    <% } %>
+  </h1>
+  <% if (positions.length === 0) { %>
+    <p class="text-muted">No open positions.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th>Exchange</th>
+            <th>Symbol</th>
+            <th>Status</th>
+            <th>Entry Price</th>
+            <th>Quantity</th>
+            <th>Unrealized PnL</th>
+            <th>Opened At</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% positions.forEach((p) => { %>
+            <tr>
+              <td><%= p.exchange %></td>
+              <td><%= p.symbol %></td>
+              <td><span class="badge bg-info"><%= p.status %></span></td>
+              <td><%= p.entryPrice %></td>
+              <td><%= p.quantity %></td>
+              <td class="<%= Number(p.unrealizedPnl) >= 0 ? 'text-success' : 'text-danger' %>"><%= p.unrealizedPnl %></td>
+              <td><%= p.openedAt.toISOString() %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

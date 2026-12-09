@@ -1,0 +1,71 @@
+<%- include('partials/head', { title: 'Portfolio' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">
+    Portfolio
+    <% if (paperMode) { %>
+      <span class="badge bg-info align-middle">Paper</span>
+    <% } else { %>
+      <span class="badge bg-danger align-middle">Live</span>
+    <% } %>
+  </h1>
+  <% if (!latest) { %>
+    <p class="text-muted">No portfolio snapshots yet.</p>
+  <% } else { %>
+    <div class="row mb-4">
+      <div class="col-md-3">
+        <div class="card"><div class="card-body">
+          <div class="text-muted small">Total Equity (USDT)</div>
+          <div class="h4"><%= latest.totalEquity %></div>
+        </div></div>
+      </div>
+      <div class="col-md-3">
+        <div class="card"><div class="card-body">
+          <div class="text-muted small">Active Capital</div>
+          <div class="h4"><%= latest.activeCapital %></div>
+        </div></div>
+      </div>
+      <div class="col-md-3">
+        <div class="card"><div class="card-body">
+          <div class="text-muted small">Reserve Capital</div>
+          <div class="h4"><%= latest.reserveCapital %></div>
+        </div></div>
+      </div>
+      <div class="col-md-3">
+        <div class="card"><div class="card-body">
+          <div class="text-muted small">Realized / Unrealized PnL</div>
+          <div class="h4"><%= latest.realizedPnl %> / <%= latest.unrealizedPnl %></div>
+        </div></div>
+      </div>
+    </div>
+
+    <h2 class="h5 mb-3">Equity Curve (recent snapshots)</h2>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th>Snapshot Time</th>
+            <th>Total Equity</th>
+            <th>Active Capital</th>
+            <th>Reserve Capital</th>
+            <th>Realized PnL</th>
+            <th>Unrealized PnL</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% snapshots.forEach((s) => { %>
+            <tr>
+              <td><%= s.snapshotTime.toISOString() %></td>
+              <td><%= s.totalEquity %></td>
+              <td><%= s.activeCapital %></td>
+              <td><%= s.reserveCapital %></td>
+              <td><%= s.realizedPnl %></td>
+              <td><%= s.unrealizedPnl %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

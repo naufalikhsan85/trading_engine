@@ -1,0 +1,26 @@
+<%- include('partials/head', { title: 'System Events' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">System Events</h1>
+  <% if (events.length === 0) { %>
+    <p class="text-muted">No system events recorded yet.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead><tr><th>Level</th><th>Source</th><th>Message</th><th>Metadata</th><th>Created At</th></tr></thead>
+        <tbody>
+          <% events.forEach((e) => { %>
+            <tr class="<%= e.level === 'CRITICAL' || e.level === 'ERROR' ? 'table-danger' : e.level === 'WARNING' ? 'table-warning' : '' %>">
+              <td><span class="badge bg-secondary"><%= e.level %></span></td>
+              <td><%= e.source %></td>
+              <td><%= e.message %></td>
+              <td><code><%= e.metadataJson ? JSON.stringify(e.metadataJson) : '' %></code></td>
+              <td><%= e.createdAt.toISOString() %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

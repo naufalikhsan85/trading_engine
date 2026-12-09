@@ -1,0 +1,1 @@
+ALTER TABLE "positions" ADD COLUMN "realized_pnl_usdt" numeric(20, 8) DEFAULT '0' NOT NULL;

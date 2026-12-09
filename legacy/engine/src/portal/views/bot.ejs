@@ -1,0 +1,49 @@
+<%- include('partials/head', { title: 'Bot Controls' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container" style="max-width: 600px;">
+  <h1 class="h3 mb-4">Bot Controls</h1>
+
+  <% if (resumed) { %>
+  <div class="alert alert-success">Bot resumed.</div>
+  <% } %>
+
+  <table class="table table-sm">
+    <tbody>
+      <tr>
+        <th>Status</th>
+        <td>
+          <% if (botState.isPaused) { %>
+            <span class="badge bg-warning text-dark">Paused</span>
+          <% } else { %>
+            <span class="badge bg-success">Running</span>
+          <% } %>
+        </td>
+      </tr>
+      <tr>
+        <th>Pause Reason</th>
+        <td><%= botState.pauseReason ?? '—' %></td>
+      </tr>
+      <tr>
+        <th>Kill Switch Triggered</th>
+        <td><%= botState.killSwitchTriggered ? 'Yes' : 'No' %></td>
+      </tr>
+      <tr>
+        <th>Consecutive Losses</th>
+        <td><%= botState.consecutiveLosses %></td>
+      </tr>
+      <tr>
+        <th>Last Updated</th>
+        <td><%= botState.updatedAt.toISOString() %></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <% if (botState.isPaused || botState.killSwitchTriggered) { %>
+  <form method="post" action="/bot/resume" onsubmit="return window.confirm('Resume trading? This clears the pause state and kill switch.');">
+    <button class="btn btn-primary" type="submit">Resume Trading</button>
+  </form>
+  <% } else { %>
+  <p class="text-muted">The bot is currently running normally. No action needed.</p>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

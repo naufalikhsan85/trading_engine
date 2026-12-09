@@ -1,0 +1,1 @@
+ALTER TABLE "bot_state" ADD COLUMN "last_heartbeat_at" timestamp with time zone;
