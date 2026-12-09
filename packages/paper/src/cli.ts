@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import { readAck, readControl, writeAck } from './control.js';
 import { renderDashboard } from './dashboard.js';
 import { startServer } from './serve.js';
+import { runMakerLab } from './maker/run.js';
+import type { MakerReport } from './maker/run.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
 
 /**
@@ -123,11 +125,30 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
  * the daily candle closes (00:05 UTC), run one tick and refresh the dashboard HTML. Failed or skipped ticks
  * retry every 30 min. Paper only; the tick itself is idempotent per bar, so restarts are safe.
  */
+/** Pairs whose book and trades the collector records (its focus list) are the ones the maker lab can replay. */
+const LAB_PAIRS = (process.env.PAPER_LAB_PAIRS ?? 'btc_idr,eth_idr,strk_idr,bnb_idr,shib_idr,link_idr,pengu_idr,fartcoin_idr,hbar_idr,portal_idr,ena_idr,qnt_idr,sui_idr,near_idr')
+  .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+async function runLab(dir: string, days = 7): Promise<MakerReport | null> {
+  const url = dbUrl();
+  if (!url) return null;
+  try {
+    const rep = await runMakerLab(url, Date.now(), days, LAB_PAIRS);
+    fs.writeFileSync(`${dir}/maker-report.json`, JSON.stringify(rep));
+    log({ event: 'maker_lab', verdict: rep.verdict, hours: rep.coverageHours, cycles: rep.total.cycles, netIdr: rep.total.netIdr });
+    return rep;
+  } catch (e) {
+    log({ event: 'maker_lab_error', error: String((e as Error).message).slice(0, 300) });
+    return null;
+  }
+}
+
 async function daemon(): Promise<void> {
   const dir = flag('data') ?? process.env.PAPER_DATA_DIR ?? '/data';
   const ctl = process.env.PAPER_CTL_DIR ?? '/ctl';
   const file = `${dir}/paper-state.json`;
   let nextTry = 0;
+  let nextLab = 0;
   let last: Record<string, unknown> = { result: 'starting' };
   let extra: Record<string, unknown> = {};
   const beat = (): void => fs.writeFileSync(`${dir}/heartbeat.json`, JSON.stringify({ at: Date.now(), ...last, ...extra, lastAsOf: loadState(file)?.lastAsOf ?? null }));
@@ -183,6 +204,10 @@ async function daemon(): Promise<void> {
     }
     const wantBar = Math.floor((now - 5 * 60_000) / DAY) * DAY - DAY; // last bar that is final and past the 5-minute grace
     if (loadState(file)?.lastAsOf !== wantBar && Date.now() >= nextTry) await runScheduled('schedule');
+    if (Date.now() >= nextLab) {
+      nextLab = Date.now() + 6 * 3_600_000;
+      await runLab(dir);
+    }
     beat();
     await sleep(15_000);
   }
@@ -218,8 +243,20 @@ if (cmd === 'init') {
   const port = Number(process.env.PORT ?? 8080);
   startServer({ dataDir: dir, ctlDir: process.env.PAPER_CTL_DIR ?? '/ctl', port, auth: { user: process.env.DASH_USER ?? '', passSha256: process.env.DASH_PASS_SHA256 ?? '' } });
   console.log(JSON.stringify({ t: new Date().toISOString(), event: 'dashboard_serving', port, auth: 'basic' }));
+} else if (cmd === 'maker-sim') {
+  const days = Number(flag('days') ?? 7);
+  const url = dbUrl();
+  if (!url) throw new Error('DATABASE_URL required');
+  const rep = await runMakerLab(url, Date.now(), days, LAB_PAIRS);
+  console.log(`window ${rep.windowDays}d, data coverage ${rep.coverageHours}h, round-trip maker fee ${rep.assumptions.roundTripFeePct}% (UNVERIFIED)`);
+  for (const x of rep.pairs) {
+    console.log(`${x.symbol.padEnd(14)} spread~${String(x.medianSpreadBps).padStart(6)}bps tick ${String(x.tick).padEnd(8)} snaps ${String(x.snapshots).padStart(6)} trades ${String(x.trades).padStart(6)} | bids ${String(x.bidsPosted).padStart(4)} fill ${(x.bidFillRate * 100).toFixed(0).padStart(3)}% cycles ${String(x.cycles).padStart(3)} (maker ${x.makerExits}, stop ${x.stops}, timeout ${x.timeouts}) win ${(x.winRate * 100).toFixed(0)}% net ${Math.round(x.netIdr)} open ${Math.round(x.openNetIdr)}`);
+  }
+  console.log(`TOTAL cycles ${rep.total.cycles} net ${rep.total.netIdr} IDR (+open ${rep.total.openNetIdr}) ~${rep.total.netPerDayIdr} IDR/day  verdict: ${rep.verdict}`);
+  const out = flag('out');
+  if (out) fs.writeFileSync(out, JSON.stringify(rep));
 } else if (cmd === 'daemon') {
   await daemon();
 } else {
-  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report | dashboard --out=file.html | serve (live dashboard, needs DASH_USER + DASH_PASS_SHA256) | daemon (container: tick daily at 00:05 UTC)   (flags: --state=file --env=file --db-host=ip)');
+  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report | dashboard --out=file.html | serve (live dashboard, needs DASH_USER + DASH_PASS_SHA256) | maker-sim [--days=7] (replay passive-order study on recorded book/trades) | daemon (container: tick daily at 00:05 UTC)   (flags: --state=file --env=file --db-host=ip)');
 }
