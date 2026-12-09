@@ -44,7 +44,7 @@ case "${1:-}" in
   tick-dry)
     docker run --rm --network "$NET" --env-file "$PDIR/.env" --user "$UIDGID" -v "$PDIR/data:/data" \
       --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges "$IMAGE" \
-      node_modules/.bin/tsx packages/paper/src/cli.ts tick --dry --state=/data/paper-state.json
+      ../../node_modules/.bin/tsx src/cli.ts tick --dry --state=/data/paper-state.json
     ;;
   *)
     echo "usage: $0 build|prepare|start|stop|logs [n]|status|tick-dry" >&2

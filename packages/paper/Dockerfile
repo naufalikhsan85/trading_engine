@@ -22,7 +22,9 @@ COPY --from=build /app/packages/contracts/dist packages/contracts/dist
 COPY packages/strategy packages/strategy
 COPY packages/executor packages/executor
 COPY packages/paper packages/paper
+# tsx resolves @algo/* through packages/paper/tsconfig.json paths, so run from the package directory
+WORKDIR /app/packages/paper
 USER node
 HEALTHCHECK --interval=60s --timeout=5s --start-period=120s --retries=3 \
   CMD node -e "const j=JSON.parse(require('fs').readFileSync('/data/heartbeat.json','utf8'));process.exit(Date.now()-j.at<3600000?0:1)"
-CMD ["node_modules/.bin/tsx", "packages/paper/src/cli.ts", "daemon"]
+CMD ["../../node_modules/.bin/tsx", "src/cli.ts", "daemon"]
