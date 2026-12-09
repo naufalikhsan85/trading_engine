@@ -16,6 +16,20 @@ export interface PaperConfig {
   restingFillFraction: DecInput;
 }
 
+export interface PaperVenueState {
+  idrTotal: string;
+  assets: Record<string, string>;
+  seq: number;
+  expiry: Record<string, number>;
+  orders: (Omit<ExchangeOrder, 'requestedQty' | 'limitPrice' | 'filledQty' | 'executedQuote' | 'feeIdr'> & {
+    requestedQty: string;
+    limitPrice: string;
+    filledQty: string;
+    executedQuote: string;
+    feeIdr: string;
+  })[];
+}
+
 export type Fault = 'timeout_before_accept' | 'timeout_after_accept' | 'unavailable' | 'reject';
 
 /**
@@ -215,6 +229,44 @@ export class PaperVenue implements ExecutionVenue {
   private finish(o: ExchangeOrder, status: 'cancelled' | 'expired'): void {
     o.status = status;
     o.updatedAt = this.cfg.now();
+  }
+
+  /** JSON-safe snapshot (all numbers as strings) so a multi-day paper run survives restarts. */
+  exportState(): PaperVenueState {
+    return {
+      idrTotal: this.idrTotal.toString(),
+      assets: Object.fromEntries([...this.assetTotal].map(([k, v]) => [k, v.toString()])),
+      seq: this.seq,
+      expiry: Object.fromEntries(this.expiry),
+      orders: [...this.orders.values()].map((o) => ({
+        ...o,
+        requestedQty: o.requestedQty.toString(),
+        limitPrice: o.limitPrice.toString(),
+        filledQty: o.filledQty.toString(),
+        executedQuote: o.executedQuote.toString(),
+        feeIdr: o.feeIdr.toString(),
+      })),
+    };
+  }
+
+  restoreState(st: PaperVenueState): void {
+    this.idrTotal = dec(st.idrTotal);
+    this.seq = st.seq;
+    this.assetTotal.clear();
+    for (const [k, v] of Object.entries(st.assets)) this.assetTotal.set(k, dec(v));
+    this.expiry.clear();
+    for (const [k, v] of Object.entries(st.expiry)) this.expiry.set(k, v);
+    this.orders.clear();
+    for (const o of st.orders) {
+      this.orders.set(o.clientOrderId, {
+        ...o,
+        requestedQty: dec(o.requestedQty),
+        limitPrice: dec(o.limitPrice),
+        filledQty: dec(o.filledQty),
+        executedQuote: dec(o.executedQuote),
+        feeIdr: dec(o.feeIdr),
+      });
+    }
   }
 
   /** Seed exchange-side holdings (tests / paper bootstrap). */

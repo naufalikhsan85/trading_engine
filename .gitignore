@@ -162,3 +162,5 @@ credentials/
 ops/*.local
 .claude/settings.local.json
 packages/*/.env
+
+paper-state*.json

@@ -246,6 +246,26 @@ function buildSig(bars: readonly Bar[], bench: readonly Bar[], p: V2Params): Sig
   };
 }
 
+export interface Eligible {
+  rs: number;
+  close: number;
+  atr: number;
+  /** Initial ATR stop for an entry at this bar's close. */
+  stop: number;
+}
+
+/** Entry filters at bar index i (shared by the backtest and the live decision, so they cannot diverge). */
+function evalEligibility(s: Sig, i: number, p: V2Params): Eligible | null {
+  const rs = s.rs[i] ?? null;
+  const mom = s.mom[i] ?? null;
+  const em = s.ema[i] ?? null;
+  const a = s.atr[i] ?? null;
+  const c = (s.bars[i] as Bar).close;
+  if (rs === null || mom === null || em === null || a === null || a <= 0) return null;
+  if (mom <= 0 || c <= em || rs < p.minRelativeStrength) return null;
+  return { rs, close: c, atr: a, stop: c - a * p.atrMultStop };
+}
+
 interface Pos {
   symbol: string;
   entryTime: number;
@@ -336,14 +356,8 @@ export function runV2(u: V2Universe, params: Partial<V2Params> = {}): V2Result {
           seen++;
           if ((s.bars[i] as Bar).close > em0) above++;
         }
-        const rs = s.rs[i] ?? null;
-        const mom = s.mom[i] ?? null;
-        const em = s.ema[i] ?? null;
-        const a = s.atr[i] ?? null;
-        const c = (s.bars[i] as Bar).close;
-        if (rs === null || mom === null || em === null || a === null || a <= 0) continue;
-        if (mom <= 0 || c <= em || rs < p.minRelativeStrength) continue;
-        elig.push({ symbol, rs, close: c, stop: c - a * p.atrMultStop });
+        const e = evalEligibility(s, i, p);
+        if (e) elig.push({ symbol, rs: e.rs, close: e.close, stop: e.stop });
       }
       elig.sort((x, y) => y.rs - x.rs);
       const target = new Set(elig.slice(0, p.topK).map((e) => e.symbol));
@@ -424,4 +438,63 @@ export function runV2(u: V2Universe, params: Partial<V2Params> = {}): V2Result {
     profitFactor: gl > 0 ? gw / gl : gw > 0 ? Infinity : 0,
     equity: eq,
   };
+}
+
+export interface V2Decision {
+  /** Time (open) of the last finalized benchmark bar the decision is based on. */
+  asOf: number;
+  regime: Regime | null;
+  macroOk: boolean;
+  /** Regime and macro guard permit holding. False => the portfolio should be all cash. */
+  tradeable: boolean;
+  /** Eligible symbols, strongest relative strength first (after the liquidity filter). */
+  ranked: (Eligible & { symbol: string })[];
+  /** Symbols to hold now: top-K of `ranked` (empty when not tradeable). */
+  target: string[];
+}
+
+/**
+ * The V2 decision at the LAST bar of the supplied finalized daily bars — what the live/paper loop acts on.
+ * Uses exactly the backtest's regime, macro guard, liquidity filter and eligibility. `liquidityAtLast`
+ * maps symbol -> trailing quote volume known at that bar (for the topLiquid filter).
+ */
+export function decideV2(
+  bars: ReadonlyMap<string, readonly Bar[]>,
+  benchmark: string,
+  params: Partial<V2Params> = {},
+  liquidityAtLast?: ReadonlyMap<string, number>,
+): V2Decision {
+  const p: V2Params = { ...DEFAULT_V2, ...params };
+  const bench = bars.get(benchmark);
+  if (!bench || bench.length === 0) throw new Error(`benchmark ${benchmark} missing`);
+  const bi = bench.length - 1;
+  const asOf = (bench[bi] as Bar).time;
+  const regime = regimeSeries(bench)[bi] ?? null;
+  const sm = p.macroSmaPeriod > 0 ? smaSeries(bench.map((b) => b.close), p.macroSmaPeriod)[bi] ?? null : null;
+  const macroOk = p.macroSmaPeriod > 0 ? sm !== null && (bench[bi] as Bar).close > sm : true;
+  const tradeable = macroOk && (regime === 'BULL' || (p.allowSideways && regime === 'SIDEWAYS'));
+  if (!tradeable) return { asOf, regime, macroOk, tradeable, ranked: [], target: [] };
+
+  let symbols = [...bars.keys()];
+  if (p.topLiquid && liquidityAtLast) {
+    const keep = new Set(
+      symbols
+        .filter((s) => s !== benchmark)
+        .map((s) => [s, liquidityAtLast.get(s) ?? 0] as const)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, p.topLiquid)
+        .map(([s]) => s),
+    );
+    symbols = symbols.filter((s) => keep.has(s));
+  }
+  const ranked: V2Decision['ranked'] = [];
+  for (const symbol of symbols) {
+    const b = bars.get(symbol) as readonly Bar[];
+    const last = b[b.length - 1] as Bar;
+    if (last.time !== asOf) continue; // no bar for the decision day: not eligible
+    const e = evalEligibility(buildSig(b, bench, p), b.length - 1, p);
+    if (e) ranked.push({ symbol, ...e });
+  }
+  ranked.sort((x, y) => y.rs - x.rs);
+  return { asOf, regime, macroOk, tradeable, ranked, target: ranked.slice(0, p.topK).map((r) => r.symbol) };
 }

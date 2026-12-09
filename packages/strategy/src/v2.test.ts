@@ -35,3 +35,22 @@ describe('runV2', () => {
     expect(r.maxDrawdown).toBeLessThan(0.05);
   });
 });
+
+import { decideV2 } from './v2.js';
+
+describe('decideV2', () => {
+  it('matches the backtest rules: bull benchmark + strong alt => holds the alt; downtrend => cash', () => {
+    const bench = mk(300, (i) => 100 * 1.003 ** i);
+    const alt = mk(300, (i) => 100 * 1.01 ** i);
+    const flat = mk(300, () => 100);
+    const up = decideV2(new Map([['btc', bench], ['alt', alt], ['flat', flat]]), 'btc');
+    expect(up.tradeable).toBe(true);
+    expect(up.target).toContain('alt');
+    expect(up.target).not.toContain('flat');
+    const entry = up.ranked.find((r) => r.symbol === 'alt');
+    expect(entry && entry.stop < entry.close).toBe(true);
+    const down = decideV2(new Map([['btc', mk(300, (i) => 1000 - i)], ['alt', alt]]), 'btc');
+    expect(down.tradeable).toBe(false);
+    expect(down.target).toEqual([]);
+  });
+});

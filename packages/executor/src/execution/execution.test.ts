@@ -238,3 +238,23 @@ describe('ExecutionCoordinator lifecycle', () => {
     expect(d.reasons).toContain('NOT_RECONCILED');
   });
 });
+
+describe('PaperVenue persistence', () => {
+  it('export -> JSON -> restore keeps balances, orders and expiry identical', async () => {
+    const w = world();
+    await w.venue.placeOrder(buy('0.4', '4000000'));
+    await w.venue.placeOrder(buy('0.2', '3000000'));
+    const json = JSON.stringify(w.venue.exportState());
+    const v2 = new PaperVenue(
+      { buyFeeRate: FEE_B, sellFeeRate: FEE_S, markets: new Map([['eth_idr', { stepSize: '0.0001', minNotional: '10000' }]]), now, maxBookAgeMs: 10_000, restingFraction: '0.5' },
+      () => null,
+      '0',
+    );
+    v2.restoreState(JSON.parse(json));
+    expect(JSON.stringify(v2.exportState())).toBe(json);
+    const b1 = await w.venue.balances();
+    const b2 = await v2.balances();
+    expect(b2.idrFree.toString()).toBe(b1.idrFree.toString());
+    expect(b2.idrLocked.toString()).toBe(b1.idrLocked.toString());
+  });
+});
