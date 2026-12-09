@@ -1,3 +1,6 @@
+import { renderHealth, renderHistory, renderLogSettings, renderMaker, renderMarket } from './panels.js';
+import type { HealthSnapshot, MarketSnapshot } from './panels.js';
+import type { MakerReport } from './maker/run.js';
 import type { AckFile, ControlFile } from './control.js';
 import type { PaperState, TickReport } from './state.js';
 
@@ -22,6 +25,7 @@ export interface LiveInfo {
   heartbeat: { at?: number; result?: string; error?: string; universe?: number; newestBar?: string | null } | null;
   disk: { totalBytes: number; freeBytes: number } | null;
   nonce: string;
+  extras?: { market: MarketSnapshot | null; health: HealthSnapshot | null; maker: MakerReport | null; events: string[] };
 }
 type ControlFileAck = AckFile;
 
@@ -212,8 +216,13 @@ ${control}
   <section class="card"><h2>Today's candidates</h2>${cands}</section>
 </div>
 ${system}
+${live?.extras ? renderMarket(live.extras.market) : ''}
+${live?.extras ? renderHealth(live.extras.health, live.heartbeat, now) : ''}
 <section class="card"><h2>Orders</h2>${orders}</section>
 <section class="card"><h2>Daily decisions</h2>${log}</section>
+${renderHistory(st)}
+${live?.extras ? renderMaker(live.extras.maker) : ''}
+${live?.extras ? renderLogSettings(live.extras.events, { reserve: '30%', alloc: '70%' }, { buy: '0.2111%', sell: '0.4211%' }) : ''}
 <footer>Decision bar ${esc(lastDecision?.asOf ?? '-')} (UTC) · page built ${esc(fmt(now, 'UTC'))} UTC / ${esc(fmt(now, 'Asia/Jakarta'))} WIB. Fee rates are unverified legacy values, so profit is indicative only.</footer>`;
 }
 

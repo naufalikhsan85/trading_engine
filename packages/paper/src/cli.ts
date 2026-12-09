@@ -9,6 +9,7 @@ import { readAck, readControl, writeAck } from './control.js';
 import { renderDashboard } from './dashboard.js';
 import { startServer } from './serve.js';
 import { runMakerLab } from './maker/run.js';
+import { buildHealth, buildMarket } from './panels.js';
 import type { MakerReport } from './maker/run.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
 
@@ -101,7 +102,7 @@ async function tickOnce(file: string, dry: boolean, paused = false) {
   const report = await runTick(rt, cfg, { now, bars, liquidity, fetchBook, paused });
   if (!dry) saveState(file, snapshot(rt));
   const newest = Math.max(...[...bars.values()].map((b) => (b[b.length - 1] as Bar).time));
-  return Object.assign(report, { _universe: bars.size, _newestBar: new Date(newest).toISOString().slice(0, 10) });
+  return Object.assign(report, { _universe: bars.size, _newestBar: new Date(newest).toISOString().slice(0, 10), _market: buildMarket(bars, liquidity, report, 'btc_idr', now) });
 }
 
 /** Operator "close everything" for the paper account (see runFlatten). */
@@ -117,7 +118,19 @@ async function flattenOnce(file: string, requestId: string) {
   return report;
 }
 
-const log = (o: Record<string, unknown>): void => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
+let eventsFile: string | null = null;
+const log = (o: Record<string, unknown>): void => {
+  const line = JSON.stringify({ t: new Date().toISOString(), ...o });
+  console.log(line);
+  if (!eventsFile) return;
+  try {
+    fs.appendFileSync(eventsFile, line + '\n');
+    // Keep the file tiny: once it passes ~200 KB keep only the newest 150 lines.
+    if (fs.statSync(eventsFile).size > 200_000) fs.writeFileSync(eventsFile, fs.readFileSync(eventsFile, 'utf8').trim().split('\n').slice(-150).join('\n') + '\n');
+  } catch {
+    /* the event file is a convenience, never a reason to stop trading */
+  }
+};
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -147,8 +160,10 @@ async function daemon(): Promise<void> {
   const dir = flag('data') ?? process.env.PAPER_DATA_DIR ?? '/data';
   const ctl = process.env.PAPER_CTL_DIR ?? '/ctl';
   const file = `${dir}/paper-state.json`;
+  eventsFile = `${dir}/events.log`;
   let nextTry = 0;
   let nextLab = 0;
+  let nextHealth = 0;
   let last: Record<string, unknown> = { result: 'starting' };
   let extra: Record<string, unknown> = {};
   const beat = (): void => fs.writeFileSync(`${dir}/heartbeat.json`, JSON.stringify({ at: Date.now(), ...last, ...extra, lastAsOf: loadState(file)?.lastAsOf ?? null }));
@@ -163,6 +178,7 @@ async function daemon(): Promise<void> {
     try {
       const r = await tickOnce(file, false, paused);
       publish();
+      fs.writeFileSync(`${dir}/market.json`, JSON.stringify(r._market));
       last = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length, paused };
       extra = { universe: r._universe, newestBar: r._newestBar };
       log({ event: 'tick', reason, ...last });
@@ -204,6 +220,26 @@ async function daemon(): Promise<void> {
     }
     const wantBar = Math.floor((now - 5 * 60_000) / DAY) * DAY - DAY; // last bar that is final and past the 5-minute grace
     if (loadState(file)?.lastAsOf !== wantBar && Date.now() >= nextTry) await runScheduled('schedule');
+    if (Date.now() >= nextHealth) {
+      nextHealth = Date.now() + 5 * 60_000;
+      const url = dbUrl();
+      if (url) {
+        try {
+          fs.writeFileSync(`${dir}/health.json`, JSON.stringify(await buildHealth(url, Date.now())));
+        } catch (e) {
+          log({ event: 'health_error', error: String((e as Error).message).slice(0, 200) });
+        }
+      }
+      if (!fs.existsSync(`${dir}/market.json`)) {
+        // First start on a host that already ran its daily tick: build the market view without trading.
+        try {
+          const r = await tickOnce(file, true, true);
+          fs.writeFileSync(`${dir}/market.json`, JSON.stringify(r._market));
+        } catch (e) {
+          log({ event: 'market_error', error: String((e as Error).message).slice(0, 200) });
+        }
+      }
+    }
     if (Date.now() >= nextLab) {
       nextLab = Date.now() + 6 * 3_600_000;
       await runLab(dir);

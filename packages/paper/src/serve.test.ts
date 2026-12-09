@@ -101,3 +101,23 @@ describe('login throttling', () => {
     expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass'), 'X-Forwarded-For': '10.0.0.10' } })).status).toBe(200);
   });
 });
+
+describe('extra panels and export', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paper-panels-'));
+  const ctl = path.join(dir, 'ctl');
+  fs.mkdirSync(ctl);
+  fs.writeFileSync(path.join(dir, 'paper-state.json'), JSON.stringify({ version: 1, ledgerEvents: [{ id: 'd', at: 1, type: 'deposit', idr: '10' }, { id: 'b', at: 2, type: 'buy_fill', symbol: 'x_idr', qty: '1', price: '5', feeIdr: '0.1' }], journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] }));
+  const srv = startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth });
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  afterAll(() => srv.close());
+  it('serves the history panel and the fills CSV only to authenticated users', async () => {
+    expect((await fetch(`${base}/export/fills.csv`)).status).toBe(401);
+    const r = await fetch(`${base}/export/fills.csv`, { headers: { Authorization: hdr('ops', 's3cret-pass') } });
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain('x_idr,buy,1,5,0.10');
+    const page = await (await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass') } })).text();
+    expect(page).toContain('History');
+    expect(page).toContain('Maker lab');
+    expect(page).toContain('Data health');
+  });
+});

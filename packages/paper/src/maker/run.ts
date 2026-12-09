@@ -100,10 +100,12 @@ export async function runMakerLab(dbUrl: string, now: number, windowDays: number
   const netIdr = pairs.reduce((a, x) => a + x.netIdr, 0);
   const openNetIdr = pairs.reduce((a, x) => a + x.openNetIdr, 0);
   const cycles = pairs.reduce((a, x) => a + x.cycles, 0);
-  const perDay = coverageHours > 0 ? ((netIdr + openNetIdr) / coverageHours) * 24 : 0;
+  const enough = cycles >= 30 && coverageHours >= 72;
+  // Never extrapolate a per-day figure from a few hours of data: report 0 until the verdict itself is meaningful.
+  const perDay = enough ? ((netIdr + openNetIdr) / coverageHours) * 24 : 0;
   // Verdict is deliberately strict: it needs enough closed cycles AND at least a few days of data to say anything.
   const verdict: MakerReport['verdict'] =
-    cycles < 30 || coverageHours < 72 ? 'insufficient_data' : netIdr + openNetIdr <= 0 ? 'negative' : perDay < 5_000 ? 'marginal' : 'positive';
+    !enough ? 'insufficient_data' : netIdr + openNetIdr <= 0 ? 'negative' : perDay < 5_000 ? 'marginal' : 'positive';
   return {
     at: now,
     windowDays,

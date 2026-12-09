@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { CONTROL_ACTIONS, applyAction, readAck, readControl, writeControl, type ControlAction } from './control.js';
+import { fillsCsv, readEvents, readJson } from './panels.js';
+import type { HealthSnapshot, MarketSnapshot } from './panels.js';
+import type { MakerReport } from './maker/run.js';
 import { renderBody, renderDashboard, type LiveInfo } from './dashboard.js';
 import { loadState } from './state.js';
 
@@ -89,7 +92,13 @@ function live(o: ServeOptions, nonce: string): LiveInfo {
   } catch {
     /* daemon has not written one yet */
   }
-  return { control: readControl(o.ctlDir), ack: readAck(o.ctlDir), heartbeat, disk, nonce };
+  const extras = {
+    market: readJson<MarketSnapshot>(`${o.dataDir}/market.json`),
+    health: readJson<HealthSnapshot>(`${o.dataDir}/health.json`),
+    maker: readJson<MakerReport>(`${o.dataDir}/maker-report.json`),
+    events: readEvents(o.dataDir, 40),
+  };
+  return { control: readControl(o.ctlDir), ack: readAck(o.ctlDir), heartbeat, disk, nonce, extras };
 }
 
 /**
@@ -159,6 +168,14 @@ export function startServer(o: ServeOptions): http.Server {
       return;
     }
 
+    if (req.method === 'GET' && url === '/export/fills.csv') {
+      if (!st) {
+        res.writeHead(503, base).end('no state');
+        return;
+      }
+      res.writeHead(200, { ...base, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="paper-fills.csv"' }).end(fillsCsv(st));
+      return;
+    }
     if (req.method !== 'GET' || (url !== '/' && url !== '/fragment')) {
       res.writeHead(404, base).end('Not found');
       return;
