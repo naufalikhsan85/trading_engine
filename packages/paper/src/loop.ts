@@ -63,6 +63,7 @@ export async function runTick(rt: Runtime, cfg: PaperRunConfig, inp: TickInput):
       const b = await inp.fetchBook(s);
       if (b) rt.books.set(s, b);
     }
+    await rt.coord.reconcile(); // a skipped report must still say truthfully whether ledger == exchange
     const r = base({ skipped: reason, ...extra });
     return keep ? record(rt, r) : r;
   };

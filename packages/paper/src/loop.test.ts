@@ -65,6 +65,7 @@ describe('paper loop', () => {
     t = now + 60_000;
     const again = await runTick(rt, cfg(), { ...inp, now: t });
     expect(again.skipped).toBe('already_ran_for_bar');
+    expect(again.reconciled).toBe(true);
     expect(rt.ledger.state().positions.size).toBe(1);
     expect(rt.reports.length).toBe(1);
   });
