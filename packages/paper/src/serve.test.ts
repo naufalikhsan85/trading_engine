@@ -82,3 +82,22 @@ describe('server', () => {
     expect(() => startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth: { user: '', passSha256: 'x' } })).toThrow(/refusing/);
   });
 });
+
+describe('login throttling', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paper-throttle-'));
+  const ctl = path.join(dir, 'ctl');
+  fs.mkdirSync(ctl);
+  fs.writeFileSync(path.join(dir, 'paper-state.json'), JSON.stringify({ version: 1, ledgerEvents: [{ type: 'deposit', idr: '1' }], journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] }));
+  const srv = startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth });
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  afterAll(() => srv.close());
+
+  it('anonymous challenges never lock anyone out; only bad credentials count, per forwarded client', async () => {
+    for (let i = 0; i < 12; i++) expect((await fetch(`${base}/`)).status).toBe(401);
+    expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass') } })).status).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 'bad'), 'X-Forwarded-For': '10.0.0.9' } })).status).toBe(401);
+    expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass'), 'X-Forwarded-For': '10.0.0.9' } })).status).toBe(429);
+    // a different client is unaffected
+    expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass'), 'X-Forwarded-For': '10.0.0.10' } })).status).toBe(200);
+  });
+});

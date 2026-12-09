@@ -102,7 +102,9 @@ export function startServer(o: ServeOptions): http.Server {
   let lastControlAt = 0;
   const base = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' };
   const srv = http.createServer(async (req, res) => {
-    const ip = String(req.socket.remoteAddress ?? '');
+    // Behind the reverse proxy every request arrives from the proxy's address, so use the forwarded client address.
+    const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
+    const ip = fwd || String(req.socket.remoteAddress ?? '');
     const f = fails.get(ip);
     if (f && f.until > Date.now()) {
       res.writeHead(429, { ...base, 'Retry-After': '60' }).end('Too many attempts');
@@ -114,8 +116,13 @@ export function startServer(o: ServeOptions): http.Server {
       return;
     }
     if (!checkBasic(req.headers.authorization, o.auth)) {
-      const n = (f?.n ?? 0) + 1;
-      fails.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
+      // Only a request that actually carried credentials counts as a failed attempt: browsers first ask without
+      // any (that 401 is the normal challenge), and must not burn the allowance.
+      if (req.headers.authorization) {
+        const prev = f && f.until <= Date.now() && f.until > 0 ? { n: 0, until: 0 } : f;
+        const n = (prev?.n ?? 0) + 1;
+        fails.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
+      }
       res.writeHead(401, { ...base, 'WWW-Authenticate': 'Basic realm="paper monitor", charset="UTF-8"' }).end('Authentication required');
       return;
     }
