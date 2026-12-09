@@ -12,15 +12,20 @@ describe('planStart', () => {
 
   it('resumes right after the newest stored bar', () => {
     const latest = now - 2 * DAY;
-    expect(planStart(latest, 30, '1h', now)).toBe(latest + 3_600_000);
+    expect(planStart({ earliest: now - 40 * DAY, latest }, 30, '1h', now)).toBe(latest + 3_600_000);
   });
 
   it('never goes further back than the configured window', () => {
-    expect(planStart(now - 100 * DAY, 30, '1d', now)).toBe(now - 30 * DAY);
+    expect(planStart({ earliest: now - 120 * DAY, latest: now - 100 * DAY }, 30, '1d', now)).toBe(now - 30 * DAY);
   });
 
   it('returns null once the next bar is not yet closed', () => {
     const latest = now - 3_600_000 - 1000; // newest stored bar closed just now
-    expect(planStart(latest, 30, '1h', now)).toBeNull();
+    expect(planStart({ earliest: now - 40 * DAY, latest }, 30, '1h', now)).toBeNull();
+  });
+
+  it('refetches from the window start when stored history is shallower than requested', () => {
+    const bounds = { earliest: now - 99 * DAY, latest: now - 1 * DAY };
+    expect(planStart(bounds, 730, '1d', now)).toBe(now - 730 * DAY);
   });
 });

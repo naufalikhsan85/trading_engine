@@ -13,7 +13,7 @@ import { BinanceRest } from './binance/rest.js';
 import { sweepRecent } from './binance/backfill.js';
 import { IndodaxPollSource } from './indodax/pollSource.js';
 import { IndodaxRest } from './indodax/rest.js';
-import { loadLatestCandles, runBackfill, type BackfillJob } from './backfillRunner.js';
+import { loadSeriesBounds, runBackfill, type BackfillJob } from './backfillRunner.js';
 
 const HOUR = 3_600_000;
 
@@ -159,8 +159,8 @@ async function main(): Promise<void> {
     const jobs: BackfillJob[] = [];
     if (useBinance) jobs.push({ exchange: 'binance', symbols: binSelected.map((s) => s.symbol), rest: binRest });
     if (useIndodax) jobs.push({ exchange: 'indodax', symbols: indSelected.map((s) => s.symbol), rest: indRest });
-    void loadLatestCandles(db)
-      .then((latest) => runBackfill(jobs, cfg.backfill, latest, writer, log, () => stopped))
+    void loadSeriesBounds(db)
+      .then((bounds) => runBackfill(jobs, cfg.backfill, bounds, writer, log, () => stopped))
       .then(() => log.info('backfill finished'))
       .catch((err) => log.error({ err }, 'backfill aborted'));
   }

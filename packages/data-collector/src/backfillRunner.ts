@@ -1,4 +1,4 @@
-import { max } from 'drizzle-orm';
+import { max, min } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { INTERVAL_MS, mdCandles, type CandleInterval, type ExchangeId } from '@algo/contracts';
 import { backfillHistory as binanceBackfill } from './binance/backfill.js';
@@ -12,22 +12,43 @@ import type { MarketDataSink } from './sink.js';
 
 const DAY = 86_400_000;
 
-/** Newest stored open_time per exchange/symbol/interval, so a restart resumes instead of refetching. */
-export async function loadLatestCandles(db: Db): Promise<Map<string, number>> {
+export interface SeriesBounds {
+  earliest: number;
+  latest: number;
+}
+
+/** Oldest and newest stored open_time per exchange/symbol/interval. */
+export async function loadSeriesBounds(db: Db): Promise<Map<string, SeriesBounds>> {
   const rows = await db
-    .select({ exchange: mdCandles.exchange, symbol: mdCandles.symbol, interval: mdCandles.interval, latest: max(mdCandles.openTime) })
+    .select({
+      exchange: mdCandles.exchange,
+      symbol: mdCandles.symbol,
+      interval: mdCandles.interval,
+      earliest: min(mdCandles.openTime),
+      latest: max(mdCandles.openTime),
+    })
     .from(mdCandles)
     .groupBy(mdCandles.exchange, mdCandles.symbol, mdCandles.interval);
-  const out = new Map<string, number>();
-  for (const r of rows) if (r.latest !== null) out.set(`${r.exchange}:${r.symbol}:${r.interval}`, Number(r.latest));
+  const out = new Map<string, SeriesBounds>();
+  for (const r of rows) {
+    if (r.latest !== null && r.earliest !== null) out.set(`${r.exchange}:${r.symbol}:${r.interval}`, { earliest: Number(r.earliest), latest: Number(r.latest) });
+  }
   return out;
 }
 
-/** Where to start fetching, or null if the series is already current. */
-export function planStart(latest: number | undefined, days: number, interval: CandleInterval, now: number): number | null {
+/**
+ * Where to start fetching, or null if the series is already complete. Resumes after the newest bar,
+ * but when the stored history starts later than the requested window it refetches from the window
+ * start (inserts are idempotent) so a shallow earlier run does not leave the history short forever.
+ */
+export function planStart(bounds: SeriesBounds | undefined, days: number, interval: CandleInterval, now: number): number | null {
+  const step = INTERVAL_MS[interval];
   const floor = now - days * DAY;
-  const start = latest === undefined ? floor : Math.max(floor, latest + INTERVAL_MS[interval]);
-  return start + INTERVAL_MS[interval] > now ? null : start;
+  let start: number;
+  if (bounds === undefined) start = floor;
+  else if (bounds.earliest > floor + 2 * step) start = floor;
+  else start = Math.max(floor, bounds.latest + step);
+  return start + step > now ? null : start;
 }
 
 export interface BackfillJob {
@@ -44,7 +65,7 @@ export interface BackfillJob {
 export async function runBackfill(
   jobs: BackfillJob[],
   plan: Partial<Record<CandleInterval, number>>,
-  latest: Map<string, number>,
+  bounds: Map<string, SeriesBounds>,
   sink: MarketDataSink,
   log: Logger,
   shouldStop: () => boolean,
@@ -58,7 +79,7 @@ export async function runBackfill(
       let done = 0;
       for (const symbol of job.symbols) {
         if (shouldStop()) return;
-        const start = planStart(latest.get(`${job.exchange}:${symbol}:${iv}`), days, iv, Date.now());
+        const start = planStart(bounds.get(`${job.exchange}:${symbol}:${iv}`), days, iv, Date.now());
         if (start === null) continue;
         try {
           bars +=
