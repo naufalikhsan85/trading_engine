@@ -67,6 +67,15 @@ async function loadMarket(now: number) {
       const tail = fin.slice(-30);
       liquidity.set(s.symbol, tail.reduce((a, x) => a + (x.quoteVolume != null ? Number(x.quoteVolume) : Number(x.close) * Number(x.volume)), 0) / tail.length);
     }
+    // Drop pairs whose newest finalized bar is older than the freshest one: they are no longer collected (curated
+    // universe) and a stale series must not take part in today's ranking.
+    const newest = Math.max(...[...bars.values()].map((b) => (b[b.length - 1] as Bar).time));
+    for (const [sym, b] of [...bars]) {
+      if ((b[b.length - 1] as Bar).time < newest) {
+        bars.delete(sym);
+        liquidity.delete(sym);
+      }
+    }
     const markets = new Map(syms.filter((s) => bars.has(s.symbol)).map((s) => [s.symbol, { stepSize: s.stepSize as string, minNotional: s.minNotional as string }]));
     return { bars, liquidity, markets };
   } finally {

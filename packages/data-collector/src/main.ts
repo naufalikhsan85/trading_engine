@@ -6,6 +6,7 @@ import { Health } from './health.js';
 import { createLogger } from './logger.js';
 import { TokenBucket } from './rateLimiter.js';
 import { purgeOld } from './retention.js';
+import { synthMissingDaily } from './synthCandles.js';
 import { expandFocus, sameSymbols, selectSymbols } from './universe.js';
 import { Writer } from './writer.js';
 import { BinanceWsSource } from './binance/wsSource.js';
@@ -170,6 +171,12 @@ async function main(): Promise<void> {
       void purgeOld(db, log, cfg.retentionDays, Date.now(), cfg.bookTradesRetentionDays).catch((err) => log.error({ err }, 'retention failed'));
     }, HOUR),
   );
+  if (useIndodax) {
+    const syms = indSelected.map((s) => s.symbol);
+    const run = () => void synthMissingDaily(db, log, syms).catch((err) => log.error({ err }, 'synth daily failed'));
+    timers.push(setInterval(run, 10 * 60_000));
+    setTimeout(run, 2 * 60_000);
+  }
   timers.push(setInterval(() => log.info(health.snapshot(), 'health'), 60_000));
 
   const shutdown = async (signal: string) => {
