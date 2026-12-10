@@ -68,4 +68,13 @@ describe('maker round-trip simulator', () => {
     expect(r.open).not.toBeNull();
     expect(summarize(r).openNetIdr).toBeLessThan(0);
   });
+
+  it('a closed quote gate prevents bids; a cancel gate pulls an unfilled bid before the sell arrives', () => {
+    const snaps = [snap(0, 1000, 1010, 0, 10), snap(5, 1000, 1010, 0, 10)];
+    const blocked = simulateMaker(snaps, [sell(1, 999, 500)], P, { allowQuote: () => false });
+    expect(blocked.bidsPosted).toBe(0);
+    const cancelled = simulateMaker(snaps, [sell(6, 999, 500)], P, { cancelBid: (s) => s.ts === 5 });
+    expect(cancelled.bidsPosted).toBe(1); // a new bid is only posted on a LATER snapshot
+    expect(cancelled.bidsFilled).toBe(0); // the bid was already cancelled when the through-trade printed
+  });
 });

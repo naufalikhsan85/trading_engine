@@ -117,7 +117,18 @@ function roundUp(px: number, tick: number): number {
   return tick > 0 ? Math.ceil(px / tick - 1e-9) * tick : px;
 }
 
-export function simulateMaker(snaps: readonly SimSnap[], trades: readonly SimTrade[], params: Partial<MakerParams> = {}): MakerResult {
+/**
+ * Optional gates, evaluated on every book snapshot (research filters such as order-book imbalance or a lead from
+ * another venue). They only ever REMOVE quoting opportunities; they cannot create fills.
+ */
+export interface MakerGates {
+  /** Return false to skip posting a new bid on this snapshot. */
+  allowQuote?: (s: SimSnap) => boolean;
+  /** Return true to cancel a resting, still-unfilled bid on this snapshot (a partial fill is kept and held). */
+  cancelBid?: (s: SimSnap) => boolean;
+}
+
+export function simulateMaker(snaps: readonly SimSnap[], trades: readonly SimTrade[], params: Partial<MakerParams> = {}, gates: MakerGates = {}): MakerResult {
   const p: MakerParams = { ...DEFAULT_MAKER, ...params };
   const evs: Ev[] = [
     ...snaps.map((s): Ev => ({ kind: 'snap', ts: s.ts, s })),
@@ -163,13 +174,13 @@ export function simulateMaker(snaps: readonly SimSnap[], trades: readonly SimTra
       if (state === 'idle') {
         const mid = (s.bidPx + s.askPx) / 2;
         const spreadBps = mid > 0 ? ((s.askPx - s.bidPx) / mid) * 10_000 : 0;
-        if (e.ts >= cooldownUntil && s.bidPx > 0 && s.askPx > s.bidPx && spreadBps >= p.minSpreadBps) {
+        if (e.ts >= cooldownUntil && s.bidPx > 0 && s.askPx > s.bidPx && spreadBps >= p.minSpreadBps && (gates.allowQuote?.(s) ?? true)) {
           bid = { px: s.bidPx, ahead: s.bidQty, remaining: p.notionalIdr / s.bidPx, filled: 0, placedTs: e.ts };
           bidsPosted++;
           state = 'bid';
         }
       } else if (state === 'bid' && bid) {
-        if (e.ts - bid.placedTs >= p.bidTtlMs) {
+        if (e.ts - bid.placedTs >= p.bidTtlMs || gates.cancelBid?.(s) === true) {
           if (bid.filled > 0) {
             bidsFilled++;
             entryPx = bid.px;
