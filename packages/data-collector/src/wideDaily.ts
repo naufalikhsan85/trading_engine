@@ -84,12 +84,14 @@ export async function runWideDaily(
     await sleep(opts.binanceGapMs);
   }
 
-  // 2) Funding history of the matching USDT perpetual, incrementally after the newest stored event.
+  // 2) Funding history of the matching USDT perpetual, incrementally after the newest stored event. Every Indodax
+  //    IDR coin with a perp counts, also those without a Binance SPOT market (e.g. new meme coins), as in the research.
+  const idrBases = [...new Set(universe.indodax.filter((s) => s.quote.toLowerCase() === 'idr' && s.status === 'trading').map((s) => s.base.toLowerCase()))].sort();
   try {
     const perps = await deps.futures.perpetuals();
-    for (const p of pairs) {
+    for (const base of idrBases) {
       if (deps.shouldStop()) return res;
-      const perp = perpFor(p.base, perps);
+      const perp = perpFor(base, perps);
       if (!perp) continue;
       res.perps++;
       const last = fundingLatest.get(perp);

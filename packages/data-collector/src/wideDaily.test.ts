@@ -36,7 +36,7 @@ function harness(opts: { indodaxBlockedAfter?: number } = {}) {
       },
     },
     futures: {
-      perpetuals: async () => new Set(['ETHUSDT', '1000PEPEUSDT']),
+      perpetuals: async () => new Set(['ETHUSDT', '1000PEPEUSDT', 'ABCUSDT']),
       fundingRates: async (s: string, start: number): Promise<FundingRate[]> => {
         calls.funding.push([s, start]);
         return [{ exchange: 'binance_usdm', symbol: s, ts: start + 1000, rate: '0.0001' }];
@@ -62,10 +62,11 @@ describe('wide daily job', () => {
     expect(h.calls.indodax.map((c) => c[0])).toEqual(['abc_idr', 'eth_idr', 'pepe_idr']);
     expect(h.calls.indodax[0]![1]).toBe(Date.UTC(2026, 11, 10) - 400 * DAY + 20 * 60_000);
     expect(h.calls.binance.map((c) => c[0]).sort()).toEqual(['ETHUSDT', 'PEPEUSDT']);
-    expect(h.calls.funding.map((c) => c[0]).sort()).toEqual(['1000PEPEUSDT', 'ETHUSDT']);
+    // abc has no Binance spot market but a perp: its funding is still collected
+    expect(h.calls.funding.map((c) => c[0]).sort()).toEqual(['1000PEPEUSDT', 'ABCUSDT', 'ETHUSDT']);
     // the still-forming bars are never written
     expect(h.candles.every((c) => c.openTime + DAY <= NOW)).toBe(true);
-    expect(r).toMatchObject({ indodaxPairs: 3, indodaxBars: 6, binanceSymbols: 2, binanceBars: 2, perps: 2, fundingRows: 2, errors: 0 });
+    expect(r).toMatchObject({ indodaxPairs: 3, indodaxBars: 6, binanceSymbols: 2, binanceBars: 2, perps: 3, fundingRows: 3, errors: 0 });
   });
 
   it('is incremental: up-to-date series are skipped and funding resumes after the newest event', async () => {
