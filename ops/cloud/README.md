@@ -27,3 +27,13 @@ The paper daemon runs two independent simulated accounts in the same container:
   with entries halted so trailing-stop exits still happen.
 - Dashboard: `/` (V2) and `/?lane=vote`. Pause / Run tick / Close all act on both lanes.
 - One-off dry decision: `docker compose exec paper ../../node_modules/.bin/tsx src/cli.ts vote-tick --dry --state=/data/vote-state.json`.
+
+## Trusted HTTPS behind a shared public IP (DuckDNS)
+
+This VPS has a shared public IP: ports 80/443 of 217.217.46.181 belong to the provider, only forwarded ports
+(8443 for the dashboard) reach us, so the usual HTTP/TLS challenges cannot work. `Caddyfile.duckdns` gets a
+Let's Encrypt certificate through a DNS TXT record instead:
+1. duckdns.org: create the subdomain and set its IP to the server's public IP (not your home IP).
+2. `.env`: `DOMAIN=<name>.duckdns.org`, `CADDYFILE=Caddyfile.duckdns`, `DUCKDNS_TOKEN=<token>` (chmod 600).
+3. `docker compose build caddy && docker compose up -d caddy`, then open `https://<name>.duckdns.org:8443`.
+Renewal is automatic. The raw IP URL then stops matching the certificate (use the name).

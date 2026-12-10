@@ -70,13 +70,17 @@ services:
     expose: ["8080"]
 
   caddy:
-    image: caddy:2-alpine
+    # official caddy:2-alpine plus the DuckDNS DNS provider (see caddy/Dockerfile)
+    build: { context: ./caddy }
+    image: algo-caddy:duckdns
     restart: unless-stopped
     logging: *logging
     depends_on: [dashboard]
     ports: ["80:80", "443:443", "8443:443"]
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN (or the server IP with CADDYFILE=Caddyfile.ip)}
+      # only used by Caddyfile.duckdns (DNS-01 challenge); keep it in .env, never in git
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
     volumes:
       - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddydata:/data
