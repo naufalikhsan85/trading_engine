@@ -81,6 +81,8 @@ services:
       DOMAIN: ${DOMAIN:?set DOMAIN (or the server IP with CADDYFILE=Caddyfile.ip)}
       # only used by Caddyfile.duckdns (DNS-01 challenge); keep it in .env, never in git
       DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
+      # only used by Caddyfile.sslip (self-signed fallback site on the raw IP)
+      PUBLIC_IP: ${PUBLIC_IP:-}
     volumes:
       - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddydata:/data

@@ -28,7 +28,15 @@ The paper daemon runs two independent simulated accounts in the same container:
 - Dashboard: `/` (V2) and `/?lane=vote`. Pause / Run tick / Close all act on both lanes.
 - One-off dry decision: `docker compose exec paper ../../node_modules/.bin/tsx src/cli.ts vote-tick --dry --state=/data/vote-state.json`.
 
-## Trusted HTTPS behind a shared public IP (DuckDNS)
+## Trusted HTTPS behind a shared public IP (in use: sslip.io + provider Domain forwarding)
+
+The provider forwards ports 80/443 of the shared IP to this VPS for every name added under VPS details -> Domain.
+Live setup: name `217-217-46-181.sslip.io` (resolves to the IP by itself, no DNS account), added in the panel;
+`.env` has `DOMAIN=217-217-46-181.sslip.io`, `CADDYFILE=Caddyfile.sslip`, `PUBLIC_IP=217.217.46.181`. Caddy gets the
+Let's Encrypt certificate (TLS-ALPN-01) and renews it itself. Dashboard: `https://217-217-46-181.sslip.io` (also
+`:8443`); the raw IP `https://217.217.46.181:8443` stays as a self-signed fallback. Previous `.env`: `.env.bak-20261210-ip`.
+
+## Alternative: DNS-01 via DuckDNS (if the panel's Domain forwarding is not available)
 
 This VPS has a shared public IP: ports 80/443 of 217.217.46.181 belong to the provider, only forwarded ports
 (8443 for the dashboard) reach us, so the usual HTTP/TLS challenges cannot work. `Caddyfile.duckdns` gets a
