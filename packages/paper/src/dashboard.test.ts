@@ -48,4 +48,32 @@ describe('renderDashboard', () => {
     expect(html).toContain('daemon alive');
     expect(html).toContain('33% used');
   });
+
+  it('vote lane: votes and filter flags per liquid pair, its own wording, and lane navigation in the live view', () => {
+    const r = rep({
+      regime: 'on', macroOk: true, tradeable: true, target: ['sol_idr'],
+      vote: {
+        universe: [
+          { symbol: 'sol_idr', votes: 4, crowded: false, surging: false, funding14d: 0.0001, surge: 0.12 },
+          { symbol: 'pepe_idr', votes: 5, crowded: true, surging: false, funding14d: 0.0009, surge: 0.4 },
+          { symbol: 'xrp_idr', votes: 1, crowded: false, surging: true, funding14d: null, surge: null },
+        ],
+        exits: [], coverage: '300/305 pairs have the 2026-12-08 bar', unfiltered: 0, excluded: 2,
+      },
+    });
+    const html = renderDashboard(st([r]), Date.UTC(2026, 11, 9, 10), {
+      control: { paused: false, tickRequestId: null, flattenRequestId: null, log: [] },
+      ack: { handledTick: null, handledFlatten: null, last: null },
+      heartbeat: null, disk: null, nonce: 'n',
+    }, 'vote');
+    expect(html).toContain('Momentum vote');
+    expect(html).toContain('BTC above 200d avg');
+    expect(html).toContain('crowded funding');
+    expect(html).toContain('volume surge');
+    expect(html).toContain('4/6');
+    expect(html).toContain('0.090%');
+    expect(html).toContain('aria-current="page">Momentum vote');
+    expect(html).toContain('href="/export/fills.csv?lane=vote"');
+    expect(html).toContain('max 10 at once');
+  });
 });

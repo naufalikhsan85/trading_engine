@@ -100,3 +100,15 @@ export const mdOrderbookSnapshots = pgTable(
     index('md_book_ts_idx').on(t.ts),
   ],
 );
+
+/** Perpetual-futures funding rates (public data, used as a crowding signal; nothing here is traded). */
+export const mdFundingRates = pgTable(
+  'md_funding_rates',
+  {
+    exchange: text('exchange').notNull(),
+    symbol: text('symbol').notNull(),
+    ts: ms('ts').notNull(),
+    rate: numeric('rate').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.exchange, t.symbol, t.ts] }), index('md_funding_ts_idx').on(t.ts)],
+);

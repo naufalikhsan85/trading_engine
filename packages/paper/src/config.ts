@@ -39,3 +39,29 @@ export function defaultConfig(over: Partial<PaperRunConfig> & Pick<PaperRunConfi
     ...over,
   };
 }
+
+/**
+ * Momentum-vote lane (research 2026-12-10). The strategy sizes each position itself (ATR parity: 0.3% of equity
+ * per 2 ATR, at most 5% of equity, up to 10 positions); the risk engine stays the hard guard around it:
+ *  - riskPerTradePct 0.6%: the initial stop is 3 ATR below entry, so a full-size position risks ~0.45% plus fees;
+ *    the engine only cuts a size the strategy got wrong.
+ *  - maxAggregateOpenRiskPct 6%: 10 positions x ~0.45% (trailing stops keep it from growing much beyond).
+ *  - maxAssetExposurePct 5% (the strategy's cap), maxConcurrentPositions 10.
+ *  - reserve >= 30%, crypto <= 70%, daily loss limit 1% (blocks new entries only): unchanged from the grand plan.
+ */
+export const VOTE_LIMITS = {
+  minIdrReservePct: '0.30',
+  maxCryptoAllocationPct: '0.70',
+  riskPerTradePct: '0.006',
+  maxAggregateOpenRiskPct: '0.06',
+  maxAssetExposurePct: '0.05',
+  maxConcurrentPositions: 10,
+  dailyLossLimitPct: '0.01',
+} as const;
+
+export function voteConfig(over: Partial<PaperRunConfig> & Pick<PaperRunConfig, 'approved' | 'markets'>): PaperRunConfig {
+  return defaultConfig({
+    limits: { ...VOTE_LIMITS, buyFeeRate: LEGACY_FEES.buy, sellFeeRate: LEGACY_FEES.sell, slippageRate: '0.001' },
+    ...over,
+  });
+}

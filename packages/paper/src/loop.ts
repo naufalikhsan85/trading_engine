@@ -35,7 +35,7 @@ export function vwapBid(book: OrderBook, qty: Dec): Dec | null {
   return qty.gt(0) ? cost.div(qty) : last;
 }
 
-function valuate(rt: Runtime, cfg: PaperRunConfig, now: number): Valuation {
+export function valuate(rt: Runtime, cfg: PaperRunConfig, now: number): Valuation {
   const s = rt.ledger.state();
   const marks = new Map<string, Mark>();
   for (const p of s.positions.values()) {
@@ -46,7 +46,7 @@ function valuate(rt: Runtime, cfg: PaperRunConfig, now: number): Valuation {
   return valuePortfolio(s, marks, now, { maxMarkAgeMs: cfg.maxBookAgeMs, exitFeeRate: cfg.limits.sellFeeRate });
 }
 
-const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+export const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * One daily paper tick. Order of operations: sanity/freshness gates -> decision -> books -> sync/reconcile
@@ -261,16 +261,16 @@ export async function runFlatten(
   return record(rt, finish(rt, cfg, inp.now, { warnings, actions, skipped: 'manual_flatten', paused: true, reconciled: rt.coord.isReconciled(), mismatches: rec.mismatches.map((m) => `${m.kind}: ${m.detail}`) }));
 }
 
-function intent(symbol: string, side: 'buy' | 'sell', quantity: Dec, limitPrice: Dec, clientOrderId: string, now: number, cfg: PaperRunConfig): OrderIntent {
-  return { venue: 'indodax', symbol, side, type: 'limit', quantity, limitPrice, clientOrderId, strategyId: 'v2-momentum-paper', expiresAt: now + cfg.orderTtlMs };
+export function intent(symbol: string, side: 'buy' | 'sell', quantity: Dec, limitPrice: Dec, clientOrderId: string, now: number, cfg: PaperRunConfig, strategyId = 'v2-momentum-paper'): OrderIntent {
+  return { venue: 'indodax', symbol, side, type: 'limit', quantity, limitPrice, clientOrderId, strategyId, expiresAt: now + cfg.orderTtlMs };
 }
 
-function record(rt: Runtime, r: TickReport): TickReport {
+export function record(rt: Runtime, r: TickReport): TickReport {
   rt.reports.push(r);
   return r;
 }
 
-function finish(rt: Runtime, cfg: PaperRunConfig, now: number, p: Partial<TickReport> & Pick<TickReport, 'warnings' | 'actions'>): TickReport {
+export function finish(rt: Runtime, cfg: PaperRunConfig, now: number, p: Partial<TickReport> & Pick<TickReport, 'warnings' | 'actions'>): TickReport {
   const v = valuate(rt, cfg, now);
   const E = v.netLiquidationEquity;
   const st = rt.ledger.state();

@@ -1,4 +1,4 @@
-import { mdCandles, mdFxRates, mdSymbols } from '@algo/contracts';
+import { mdCandles, mdFundingRates, mdFxRates, mdSymbols } from '@algo/contracts';
 import type { Candle, CandleInterval, ExchangeId, FxRate, MarketDataReader, SymbolInfo, TimeRange } from '@algo/contracts';
 import { and, asc, desc, eq, gte, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -7,7 +7,10 @@ import pg from 'pg';
 /** The slice of MarketDataReader the strategy stage needs (daily candles, symbols, FX). */
 export type CandleReader = Pick<MarketDataReader, 'listSymbols' | 'getCandles' | 'latestFxRate' | 'getFxRates'>;
 
-export function createPgReader(databaseUrl: string): { reader: CandleReader; close: () => Promise<void> } {
+/** Perpetual funding events (public Binance data stored by the collector). */
+export type FundingReader = (from: number, to: number) => Promise<{ symbol: string; ts: number; rate: number }[]>;
+
+export function createPgReader(databaseUrl: string): { reader: CandleReader; funding: FundingReader; close: () => Promise<void> } {
   // Read-only by intent: the strategy never writes md_* (a DB role without INSERT enforces it).
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 3, options: '-c default_transaction_read_only=on' });
   const db = drizzle(pool);
@@ -76,7 +79,16 @@ export function createPgReader(databaseUrl: string): { reader: CandleReader; clo
     },
   };
 
-  return { reader, close: () => pool.end() };
+  const funding: FundingReader = async (from, to) => {
+    const rows = await db
+      .select()
+      .from(mdFundingRates)
+      .where(and(eq(mdFundingRates.exchange, 'binance_usdm'), gte(mdFundingRates.ts, from), lt(mdFundingRates.ts, to)))
+      .orderBy(asc(mdFundingRates.ts));
+    return rows.map((r) => ({ symbol: r.symbol, ts: r.ts, rate: Number(r.rate) }));
+  };
+
+  return { reader, funding, close: () => pool.end() };
 }
 
 /** Closing prices per symbol, oldest first, for one interval; skips symbols with no bars. */

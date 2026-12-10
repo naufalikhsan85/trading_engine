@@ -121,3 +121,25 @@ describe('extra panels and export', () => {
     expect(page).toContain('Data health');
   });
 });
+
+describe('second lane', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paper-lanes-'));
+  const ctl = path.join(dir, 'ctl');
+  fs.mkdirSync(ctl);
+  const state = (sym: string) => JSON.stringify({ version: 1, ledgerEvents: [{ id: 'd', at: 1, type: 'deposit', idr: '10' }, { id: 'b', at: 2, type: 'buy_fill', symbol: sym, qty: '1', price: '5', feeIdr: '0.1' }], journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] });
+  fs.writeFileSync(path.join(dir, 'paper-state.json'), state('v2only_idr'));
+  fs.writeFileSync(path.join(dir, 'vote-state.json'), state('voteonly_idr'));
+  const srv = startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth });
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  const A = { Authorization: hdr('ops', 's3cret-pass') };
+  afterAll(() => srv.close());
+  it('?lane=vote serves the vote account (page, fragment, CSV); anything else falls back to V2', async () => {
+    expect(await (await fetch(`${base}/export/fills.csv?lane=vote`, { headers: A })).text()).toContain('voteonly_idr');
+    expect(await (await fetch(`${base}/export/fills.csv`, { headers: A })).text()).toContain('v2only_idr');
+    expect(await (await fetch(`${base}/export/fills.csv?lane=../../etc`, { headers: A })).text()).toContain('v2only_idr');
+    const page = await (await fetch(`${base}/?lane=vote`, { headers: A })).text();
+    expect(page).toContain('Momentum vote');
+    expect(page).toContain("fetch('/fragment'+location.search");
+    expect((await fetch(`${base}/fragment?lane=vote`, { headers: A })).status).toBe(200);
+  });
+});

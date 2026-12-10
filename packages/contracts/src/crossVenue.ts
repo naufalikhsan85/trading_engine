@@ -21,3 +21,9 @@ export function crossVenuePairs(binance: SymbolInfo[], indodax: SymbolInfo[]): C
   }
   return out.sort((a, b) => a.base.localeCompare(b.base));
 }
+
+/** USDT perpetual for a spot base: plain, or the 1000x / 1000000x contract Binance lists for low-priced coins. */
+export function perpSymbolFor(base: string, perps: ReadonlySet<string>): string | null {
+  const b = base.toUpperCase();
+  return [`${b}USDT`, `1000${b}USDT`, `1000000${b}USDT`].find((s) => perps.has(s)) ?? null;
+}

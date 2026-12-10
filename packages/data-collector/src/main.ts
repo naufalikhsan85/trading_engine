@@ -11,10 +11,12 @@ import { expandFocus, sameSymbols, selectSymbols } from './universe.js';
 import { Writer } from './writer.js';
 import { BinanceWsSource } from './binance/wsSource.js';
 import { BinanceRest } from './binance/rest.js';
+import { BinanceFutures } from './binance/futures.js';
 import { sweepRecent } from './binance/backfill.js';
 import { IndodaxPollSource } from './indodax/pollSource.js';
 import { IndodaxRest } from './indodax/rest.js';
 import { loadSeriesBounds, runBackfill, type BackfillJob } from './backfillRunner.js';
+import { loadFundingLatest, runWideDaily, wideDailyDue } from './wideDaily.js';
 
 const HOUR = 3_600_000;
 
@@ -164,6 +166,37 @@ async function main(): Promise<void> {
       .then((bounds) => runBackfill(jobs, cfg.backfill, bounds, writer, log, () => stopped))
       .then(() => log.info('backfill finished'))
       .catch((err) => log.error({ err }, 'backfill aborted'));
+  }
+
+  if (cfg.wideDaily.enabled) {
+    // fapi fundingRate shares 500 requests / 5 min / IP: stay far below with 60/min.
+    const futures = new BinanceFutures(cfg.binance.fapiUrl, new TokenBucket(10, 60), log);
+    let running = false;
+    let lastDay: number | null = null;
+    const wide = async () => {
+      if (running || stopped || indAll.length === 0 || !wideDailyDue(Date.now(), lastDay, cfg.wideDaily.minuteUtc)) return;
+      running = true;
+      const day = Math.floor(Date.now() / 86_400_000);
+      try {
+        const [bounds, fundingLatest] = await Promise.all([loadSeriesBounds(db), loadFundingLatest(db)]);
+        const r = await runWideDaily(
+          { indodax: indRest, binance: binRest, futures, sink: writer, log, shouldStop: () => stopped },
+          { indodax: indAll, binance: binAll },
+          bounds,
+          fundingLatest,
+        );
+        // Marked done even with per-symbol errors: those series are picked up by tomorrow's incremental pass,
+        // and a 403 must not be retried the same day.
+        if (!stopped) lastDay = day;
+        log.info(r, 'wide daily pass done');
+      } catch (err) {
+        log.error({ err }, 'wide daily pass failed');
+      } finally {
+        running = false;
+      }
+    };
+    setTimeout(() => void wide(), 3 * 60_000);
+    timers.push(setInterval(() => void wide(), 10 * 60_000));
   }
 
   timers.push(

@@ -9,7 +9,21 @@ Firewall: allow 22 (your IP only), 80, 443. Do NOT publish 5432 or 8080.
 4. `docker compose up -d --build`. The collector backfills 1d history on first start (needs hours for full 730d; the paper tick needs >=150 daily bars).
 5. Seed paper state: `docker compose run --rm paper ../../node_modules/.bin/tsx src/cli.ts init --capital=10000000 --state=/data/paper-state.json`
    or copy the existing file into the `paperdata` volume to continue the current account.
-6. Open `https://<DOMAIN>` and log in. Check `docker compose ps` (all healthy) and `docker compose logs paper`.
+6. Database migrations (first deploy and after a schema change, e.g. `md_funding_rates`):
+   `docker compose run --rm collector node packages/data-collector/dist/migrate.js`
+7. Open `https://<DOMAIN>` and log in. Check `docker compose ps` (all healthy) and `docker compose logs paper`.
 
 Caveat: Indodax returned HTTP 403 from the local VM earlier for history_v2; some cloud IP ranges may be blocked too.
 Pick a provider and verify with `curl -s -o /dev/null -w '%{http_code}' https://indodax.com/api/summaries` before relying on it. Do not bypass blocks.
+
+## Second paper lane: momentum vote
+
+The paper daemon runs two independent simulated accounts in the same container:
+- **V2 momentum** (`/data/paper-state.json`, decides ~00:05 UTC) on the live-collected pairs (`PAPER_V2_UNIVERSE`).
+- **Momentum vote** (`/data/vote-state.json`, created with `PAPER_VOTE_CAPITAL` on first start, decides from
+  `PAPER_VOTE_MINUTE` past 00:00 UTC). It ranks the whole Indodax IDR market point-in-time, so it needs the
+  collector's daily whole-market pass (`MARKETDATA_WIDE_DAILY=true`, starts 00:10 UTC, ~15 min). Until at least
+  `PAPER_VOTE_MIN_PAIRS` (150) pairs have the decision bar it waits; after `PAPER_VOTE_FORCE_HOUR` (06 UTC) it runs
+  with entries halted so trailing-stop exits still happen.
+- Dashboard: `/` (V2) and `/?lane=vote`. Pause / Run tick / Close all act on both lanes.
+- One-off dry decision: `docker compose exec paper ../../node_modules/.bin/tsx src/cli.ts vote-tick --dry --state=/data/vote-state.json`.

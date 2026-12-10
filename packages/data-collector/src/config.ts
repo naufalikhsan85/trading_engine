@@ -45,6 +45,11 @@ const envSchema = z.object({
 
   BINANCE_REST_URL: z.url().default('https://data-api.binance.vision'),
   BINANCE_WS_URL: z.string().default('wss://data-stream.binance.vision'),
+  BINANCE_FAPI_URL: z.url().default('https://fapi.binance.com'),
+  /** Daily job: 1d candles for every Indodax IDR pair + Binance spot volume and perp funding for the same coins. */
+  MARKETDATA_WIDE_DAILY: bool.prefault('false'),
+  /** Minutes after 00:00 UTC when the daily job may start (the daily bar must have closed). */
+  MARKETDATA_WIDE_DAILY_MINUTE: z.coerce.number().int().min(1).max(600).default(10),
   BINANCE_WEIGHT_BUDGET_PER_MIN: z.coerce.number().int().positive().max(6000).default(3000),
 
   INDODAX_REQ_BUDGET_PER_MIN: z.coerce.number().int().positive().max(180).default(150),
@@ -66,8 +71,10 @@ export interface CollectorConfig {
     quotes: string[];
     restUrl: string;
     wsUrl: string;
+    fapiUrl: string;
     weightBudgetPerMin: number;
   };
+  wideDaily: { enabled: boolean; minuteUtc: number };
   indodax: {
     symbols: string[];
     quotes: string[];
@@ -122,6 +129,7 @@ export function parseConfig(env: Record<string, string | undefined>): CollectorC
       quotes: e.MARKETDATA_BINANCE_QUOTES.map((q) => q.toUpperCase()),
       restUrl: e.BINANCE_REST_URL.replace(/\/$/, ''),
       wsUrl: e.BINANCE_WS_URL.replace(/\/$/, ''),
+      fapiUrl: e.BINANCE_FAPI_URL.replace(/\/$/, ''),
       weightBudgetPerMin: e.BINANCE_WEIGHT_BUDGET_PER_MIN,
     },
     indodax: {
@@ -136,6 +144,7 @@ export function parseConfig(env: Record<string, string | undefined>): CollectorC
     focusOverlap: e.MARKETDATA_FOCUS_OVERLAP,
     backfill,
     fx: { enabled: e.MARKETDATA_FX_ENABLED, pollMs: e.MARKETDATA_FX_POLL_MS },
+    wideDaily: { enabled: e.MARKETDATA_WIDE_DAILY, minuteUtc: e.MARKETDATA_WIDE_DAILY_MINUTE },
     wsRotateMs: e.BINANCE_WS_ROTATE_MS,
     intervals: e.MARKETDATA_INTERVALS as CandleInterval[],
     retentionDays: e.MARKETDATA_RETENTION_DAYS,

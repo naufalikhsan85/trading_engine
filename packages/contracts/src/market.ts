@@ -95,6 +95,14 @@ export interface FxRate {
   rate: string;
 }
 
+/** One perpetual-futures funding payment (public data; `rate` per funding interval, usually 8h). */
+export interface FundingRate {
+  exchange: 'binance_usdm';
+  symbol: string;
+  ts: number;
+  rate: string;
+}
+
 /** Indodax REST ids drop the underscore: `btc_idr` -> `btcidr`. */
 export function indodaxRestId(tickerId: string): string {
   return tickerId.replace('_', '');

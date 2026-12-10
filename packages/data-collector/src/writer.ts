@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import {
   mdCandles,
+  mdFundingRates,
   mdFxRates,
   mdOrderbookSnapshots,
   mdSymbols,
@@ -9,6 +10,7 @@ import {
   mdTrades,
   type BookSnapshot,
   type Candle,
+  type FundingRate,
   type FxRate,
   type SymbolInfo,
   type Ticker,
@@ -45,6 +47,7 @@ export class Writer implements MarketDataSink {
   private trades: Trade[] = [];
   private books: BookSnapshot[] = [];
   private fxRows: FxRate[] = [];
+  private fundingRows: FundingRate[] = [];
   private lastFx = new Map<string, number>();
   private lastTicker = new Map<string, number>();
   private lastBook = new Map<string, number>();
@@ -96,6 +99,10 @@ export class Writer implements MarketDataSink {
     this.push(this.fxRows, r);
   }
 
+  funding(r: FundingRate): void {
+    this.push(this.fundingRows, r);
+  }
+
   book(b: BookSnapshot): void {
     const key = `${b.exchange}:${b.symbol}`;
     const last = this.lastBook.get(key) ?? 0;
@@ -121,12 +128,14 @@ export class Writer implements MarketDataSink {
     const trades = this.trades;
     const books = this.books;
     const fxRows = this.fxRows;
+    const fundingRows = this.fundingRows;
     this.symbolsBuf = new Map();
     this.tickers = [];
     this.candles = new Map();
     this.trades = [];
     this.books = [];
     this.fxRows = [];
+    this.fundingRows = [];
 
     let rows = 0;
     try {
@@ -183,6 +192,10 @@ export class Writer implements MarketDataSink {
         await this.db.insert(mdFxRates).values(c).onConflictDoNothing();
         rows += c.length;
       }
+      for (const c of chunks(fundingRows)) {
+        await this.db.insert(mdFundingRates).values(c).onConflictDoNothing();
+        rows += c.length;
+      }
       if (rows > 0) this.health.flushed(rows);
     } catch (err) {
       // Re-queue what we can; sampled/idempotent rows make a retry safe.
@@ -194,6 +207,7 @@ export class Writer implements MarketDataSink {
       this.trades = trades.concat(this.trades).slice(-MAX_BUFFER);
       this.books = books.concat(this.books).slice(-MAX_BUFFER);
       this.fxRows = fxRows.concat(this.fxRows).slice(-MAX_BUFFER);
+      this.fundingRows = fundingRows.concat(this.fundingRows).slice(-MAX_BUFFER);
     } finally {
       this.flushing = false;
     }

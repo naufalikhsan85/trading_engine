@@ -64,8 +64,17 @@ function gauge(label: string, value: number, limit: number, kind: 'min' | 'max',
 
 const pill = (text: string, kind: 'good' | 'bad' | 'warn' | 'neutral'): string => `<span class="pill ${kind}">${esc(text)}</span>`;
 
+/** Which paper lane a page shows: the V2 momentum account or the momentum-vote account. */
+export type Lane = 'v2' | 'vote';
+export const LANES: Record<Lane, { name: string; file: string; decideAt: string; maxPositions: number }> = {
+  v2: { name: 'V2 momentum', file: 'paper-state.json', decideAt: '00:05', maxPositions: 3 },
+  vote: { name: 'Momentum vote', file: 'vote-state.json', decideAt: '00:45', maxPositions: 10 },
+};
+
 /** The page body (what the live page refreshes in place). */
-export function renderBody(st: PaperState, now: number, live?: LiveInfo): string {
+export function renderBody(st: PaperState, now: number, live?: LiveInfo, lane: Lane = 'v2'): string {
+  const L = LANES[lane];
+  const isVote = lane === 'vote';
   const reports = st.reports;
   const last: TickReport | undefined = reports[reports.length - 1];
   const decided = reports.filter((r) => !r.skipped);
@@ -96,18 +105,28 @@ export function renderBody(st: PaperState, now: number, live?: LiveInfo): string
   } else if (!lastDecision) {
     state = 'cash';
     title = 'Waiting for the first decision';
-    note = 'The strategy decides once per UTC day, shortly after 00:05.';
+    note = isVote
+      ? 'The strategy decides once per UTC day, after the collector has stored the whole market (from about 00:45 UTC).'
+      : 'The strategy decides once per UTC day, shortly after 00:05.';
   } else if (inMarket) {
     state = 'in';
     title = `In the market (${last?.positions.length} position${last?.positions.length === 1 ? '' : 's'})`;
-    note = `Regime ${lastDecision.regime}; the strategy holds its top-ranked pairs until the regime, rank or stop says exit.`;
+    note = isVote
+      ? 'Each position is held until its daily close falls 3 ATR below its highest close since entry, or for at most 60 days.'
+      : `Regime ${lastDecision.regime}; the strategy holds its top-ranked pairs until the regime, rank or stop says exit.`;
   } else {
     state = 'cash';
     title = 'All cash';
-    note = lastDecision.tradeable ? `Regime ${lastDecision.regime}, macro guard on, but nothing qualified or fit the risk limits.` : `Regime ${lastDecision.regime}${lastDecision.macroOk ? '' : ', BTC below its 100-day average'}: the strategy stays out of the market.`;
+    note = isVote
+      ? lastDecision.tradeable
+        ? 'BTC is above its 50- and 200-day averages, but no liquid pair had 3 of 6 momentum votes without a funding or volume-surge flag.'
+        : 'BTC is below its 50- or 200-day average: no new entries.'
+      : lastDecision.tradeable
+        ? `Regime ${lastDecision.regime}, macro guard on, but nothing qualified or fit the risk limits.`
+        : `Regime ${lastDecision.regime}${lastDecision.macroOk ? '' : ', BTC below its 100-day average'}: the strategy stays out of the market.`;
   }
 
-  const nextAt = lastDecision?.asOf ? Date.parse(`${lastDecision.asOf}T00:05:00Z`) + 2 * DAY : null;
+  const nextAt = lastDecision?.asOf ? Date.parse(`${lastDecision.asOf}T${L.decideAt}:00Z`) + 2 * DAY : null;
   const warns = [...new Set(reports.slice(-3).flatMap((r) => r.warnings))];
 
   // ---- monitoring chips
@@ -117,8 +136,8 @@ export function renderBody(st: PaperState, now: number, live?: LiveInfo): string
   const chips = [
     pill('PAPER · no real orders', 'neutral'),
     last ? pill(last.reconciled ? 'ledger = exchange' : 'NOT reconciled', last.reconciled ? 'good' : 'bad') : '',
-    lastDecision ? pill(`regime ${lastDecision.regime}`, lastDecision.tradeable ? 'good' : 'warn') : '',
-    lastDecision ? pill(`BTC ${lastDecision.macroOk ? 'above' : 'below'} 100d avg`, lastDecision.macroOk ? 'good' : 'warn') : '',
+    lastDecision ? pill(isVote ? `BTC ${lastDecision.regime === 'on' ? 'above' : 'below'} 50d avg` : `regime ${lastDecision.regime}`, (isVote ? lastDecision.regime === 'on' : lastDecision.tradeable) ? 'good' : 'warn') : '',
+    lastDecision ? pill(`BTC ${lastDecision.macroOk ? 'above' : 'below'} ${isVote ? 200 : 100}d avg`, lastDecision.macroOk ? 'good' : 'warn') : '',
     live ? pill(daemonOk ? 'daemon alive' : hbAge === null ? 'daemon: no heartbeat' : 'daemon stale', daemonOk ? 'good' : 'bad') : '',
   ].join('');
 
@@ -134,7 +153,24 @@ export function renderBody(st: PaperState, now: number, live?: LiveInfo): string
     : '<p class="muted">No open positions.</p>';
 
   // ---- candidates
-  const cands = lastDecision?.ranked.length
+  const vt = lastDecision?.vote;
+  const fpct = (x: number | null): string => (x === null ? '-' : `${(x * 100).toFixed(3)}%`);
+  const voteCands = vt?.universe.length
+    ? `<div class="scroll"><table><thead><tr><th>Pair</th><th class="n">Votes</th><th class="n">Funding/day</th><th class="n">Vol surge</th><th>Status</th></tr></thead><tbody>${vt.universe
+        .map((u) => {
+          const tags = [
+            lastDecision!.target.includes(u.symbol) ? pill('entry', 'good') : '',
+            u.crowded ? pill('crowded funding', 'warn') : '',
+            u.surging ? pill('volume surge', 'warn') : '',
+            !u.crowded && !u.surging && !lastDecision!.target.includes(u.symbol) && u.votes >= 3 && lastDecision!.tradeable ? pill('held / full', 'neutral') : '',
+          ].join('');
+          return `<tr><td><b>${esc(u.symbol)}</b></td><td class="n">${esc(u.votes)}/6</td><td class="n">${esc(fpct(u.funding14d))}</td><td class="n">${u.surge === null ? '-' : esc(u.surge.toFixed(2))}</td><td>${tags || '<span class="muted">-</span>'}</td></tr>`;
+        })
+        .join('')}</tbody></table></div><p class="hint">The 10 most liquid IDR pairs (30-day turnover). Votes: RSI&gt;60, 20-day high, above SMA20, MACD&gt;signal, above upper Bollinger band, 12-day momentum. Entry needs 3 votes while BTC is above its 50- and 200-day averages. Skipped: top third of Binance funding (crowded longs) or of 7d/90d volume (attention spike). ${esc(vt.coverage)}</p>`
+    : `<p class="muted">No candidates yet.</p>`;
+  const cands = isVote
+    ? voteCands
+    : lastDecision?.ranked.length
     ? `<ol class="rank">${lastDecision.ranked.map((r) => `<li><b>${esc(r.symbol)}</b><span class="n">${r.rs > 0 ? '+' : ''}${esc(r.rs)}</span>${lastDecision.target.includes(r.symbol) ? pill('target', 'good') : ''}</li>`).join('')}</ol><p class="hint">Relative strength vs BTC over the lookback window. "Target" = selected after the risk filters.</p>`
     : `<p class="muted">${lastDecision?.tradeable === false ? 'No ranking while the regime is off.' : 'No candidates yet.'}</p>`;
 
@@ -201,7 +237,7 @@ ${warns.length ? `<section class="card warn" aria-label="Warnings"><h2>Needs att
   <div class="card tile"><div class="l">Equity</div><div class="v">${idr(equity)}</div><div class="s ${pnl >= 0 ? 'up' : 'down'}">${pnl >= 0 ? '+' : ''}${idr(pnl)} · ${capital > 0 ? `${pnl >= 0 ? '+' : ''}${pct(pnl / capital, 2)}` : '-'}</div></div>
   <div class="card tile"><div class="l">Cash</div><div class="v">${idr(last?.cashIdr ?? capital)}</div><div class="s muted">deposited ${idr(capital)}</div></div>
   <div class="card tile"><div class="l">Drawdown</div><div class="v ${curDd > 0.05 ? 'down' : ''}">${pct(curDd)}</div><div class="s muted">max ${pct(maxDd)}</div></div>
-  <div class="card tile"><div class="l">Positions</div><div class="v">${last?.positions.length ?? 0}</div><div class="s muted">max ${esc(3)} at once</div></div>
+  <div class="card tile"><div class="l">Positions</div><div class="v">${last?.positions.length ?? 0}</div><div class="s muted">max ${esc(L.maxPositions)} at once</div></div>
 </section>
 ${control}
 <div class="cols">
@@ -220,10 +256,10 @@ ${live?.extras ? renderMarket(live.extras.market) : ''}
 ${live?.extras ? renderHealth(live.extras.health, live.heartbeat, now) : ''}
 <section class="card"><h2>Orders</h2>${orders}</section>
 <section class="card"><h2>Daily decisions</h2>${log}</section>
-${renderHistory(st)}
+${renderHistory(st, isVote ? '/export/fills.csv?lane=vote' : '/export/fills.csv')}
 ${live?.extras ? renderMaker(live.extras.maker) : ''}
 ${live?.extras ? renderLogSettings(live.extras.events, { reserve: '30%', alloc: '70%' }, { buy: '0.2111%', sell: '0.4211%' }) : ''}
-<footer>Decision bar ${esc(lastDecision?.asOf ?? '-')} (UTC) · page built ${esc(fmt(now, 'UTC'))} UTC / ${esc(fmt(now, 'Asia/Jakarta'))} WIB. Fee rates are unverified legacy values, so profit is indicative only.</footer>`;
+<footer>${esc(L.name)} lane · decision bar ${esc(lastDecision?.asOf ?? '-')} (UTC) · page built ${esc(fmt(now, 'UTC'))} UTC / ${esc(fmt(now, 'Asia/Jakarta'))} WIB. Fee rates are unverified legacy values, so profit is indicative only.</footer>`;
 }
 
 const CSS = `
@@ -265,12 +301,14 @@ td.n,th.n,.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabul
 .hist{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:13px}details summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:10px}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;max-width:380px}dialog::backdrop{background:rgba(0,0,0,.5)}
 footer{color:var(--muted);font-size:12px}
+.lanes{display:flex;gap:6px}.lanes a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;font-size:14px;min-height:36px;display:inline-flex;align-items:center}
+.lanes a[aria-current="page"]{background:var(--accent);color:var(--card);border-color:transparent}
 @media(max-width:520px){body{padding:10px}.banner b{font-size:18px}.tile .v{font-size:17px}}
 `;
 
 const SCRIPT = `
 const app=document.getElementById('app');const dlg=document.getElementById('confirm');
-async function refresh(){try{const r=await fetch('/fragment',{credentials:'same-origin'});if(r.ok&&!dlg.open)app.innerHTML=await r.text()}catch(e){}}
+async function refresh(){try{const r=await fetch('/fragment'+location.search,{credentials:'same-origin'});if(r.ok&&!dlg.open)app.innerHTML=await r.text()}catch(e){}}
 async function act(action){const m=document.getElementById('ctl-msg');if(m)m.textContent='Sending…';
 try{const r=await fetch('/api/control',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Paper-Control':'1'},body:JSON.stringify({action})});
 const j=await r.json().catch(()=>({}));await refresh();const m2=document.getElementById('ctl-msg');if(m2)m2.textContent=r.ok?'Request sent. The daemon picks it up within about 15 seconds.':('Failed: '+(j.error||r.status))}catch(e){if(m)m.textContent='Network error'}}
@@ -281,7 +319,10 @@ setInterval(refresh,30000);
 `;
 
 /** Full HTML document. `live` adds the control and system panels plus auto-refresh; without it the page is a static, script-free snapshot. */
-export function renderDashboard(st: PaperState, now: number, live?: LiveInfo): string {
+export function renderDashboard(st: PaperState, now: number, live?: LiveInfo, lane: Lane = 'v2'): string {
+  const nav = live
+    ? `<nav class="lanes" aria-label="Paper lanes">${(Object.keys(LANES) as Lane[]).map((k) => `<a href="${k === 'v2' ? '/' : `/?lane=${k}`}"${k === lane ? ' aria-current="page"' : ''}>${esc(LANES[k].name)}</a>`).join('')}</nav>`
+    : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -293,8 +334,8 @@ export function renderDashboard(st: PaperState, now: number, live?: LiveInfo): s
 </head>
 <body>
 <main>
-<header class="top"><h1>Indodax Paper Monitor</h1><span class="tag">PAPER</span></header>
-<div id="app">${renderBody(st, now, live)}</div>
+<header class="top"><h1>Indodax Paper Monitor · ${esc(LANES[lane].name)}</h1>${nav}<span class="tag">PAPER</span></header>
+<div id="app">${renderBody(st, now, live, lane)}</div>
 </main>
 ${live ? `<dialog id="confirm"><form method="dialog"><p id="confirm-text"></p><div class="btns"><button class="btn" value="cancel">Cancel</button><button class="btn danger" value="ok">Confirm</button></div></form></dialog>
 <script nonce="${esc(live.nonce)}">${SCRIPT}</script>` : ''}

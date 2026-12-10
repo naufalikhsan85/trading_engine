@@ -29,6 +29,17 @@ export interface TickReport {
   positions: { symbol: string; qty: string; valueIdr: string; stop: string | null }[];
   reconciled: boolean;
   mismatches: string[];
+  /** Momentum-vote lane only: the liquid universe with votes and filter flags, and the day's exits. */
+  vote?: VoteTickInfo;
+}
+
+export interface VoteTickInfo {
+  universe: { symbol: string; votes: number; crowded: boolean; surging: boolean; funding14d: number | null; surge: number | null }[];
+  exits: { symbol: string; reason: string }[];
+  /** Pairs ranked on the decision bar / pairs with the previous bar (data completeness). */
+  coverage: string;
+  unfiltered: number;
+  excluded: number;
 }
 
 /** Everything needed to resume a multi-day paper run. Decimals are strings. */

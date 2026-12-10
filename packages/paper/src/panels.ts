@@ -221,7 +221,7 @@ export function renderHealth(h: HealthSnapshot | null, hb: { at?: number } | nul
 <details><summary>Largest tables</summary><ul class="hist">${tbl}</ul></details></section>`;
 }
 
-export function renderHistory(st: PaperState): string {
+export function renderHistory(st: PaperState, csvHref = '/export/fills.csv'): string {
   const { fills, feesIdr, realizedIdr } = buildFills(st);
   const decided = st.reports.filter((r) => !r.skipped);
   let peak = 0;
@@ -245,7 +245,7 @@ export function renderHistory(st: PaperState): string {
 <div class="tiles"><div class="tile"><div class="l">Realized P&amp;L</div><div class="v ${cls(realizedIdr)}">${idr(realizedIdr)}</div></div><div class="tile"><div class="l">Fees paid</div><div class="v">${idr(feesIdr)}</div></div><div class="tile"><div class="l">Fills</div><div class="v">${fills.length}</div></div></div>
 <details open><summary>Daily equity (last ${Math.min(30, days.length)})</summary><div class="scroll"><table><thead><tr><th>Bar</th><th class="n">Equity</th><th class="n">Day</th><th class="n">From peak</th></tr></thead><tbody>${dr || '<tr><td colspan="4" class="muted">No decisions yet.</td></tr>'}</tbody></table></div></details>
 <details><summary>Fills (last ${Math.min(30, fills.length)})</summary><div class="scroll"><table><thead><tr><th class="n">Time (UTC)</th><th>Pair</th><th>Side</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Fee</th><th class="n">Realized</th></tr></thead><tbody>${fr || '<tr><td colspan="7" class="muted">No fills yet.</td></tr>'}</tbody></table></div></details>
-<p class="hint"><a href="/export/fills.csv">Download all fills as CSV</a></p></section>`;
+<p class="hint"><a href="${esc(csvHref)}">Download all fills as CSV</a></p></section>`;
 }
 
 export function renderLogSettings(events: string[], limits: { reserve: string; alloc: string }, fees: { buy: string; sell: string }): string {

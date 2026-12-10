@@ -5,7 +5,7 @@ import { CONTROL_ACTIONS, applyAction, readAck, readControl, writeControl, type 
 import { fillsCsv, readEvents, readJson } from './panels.js';
 import type { HealthSnapshot, MarketSnapshot } from './panels.js';
 import type { MakerReport } from './maker/run.js';
-import { renderBody, renderDashboard, type LiveInfo } from './dashboard.js';
+import { LANES, renderBody, renderDashboard, type Lane, type LiveInfo } from './dashboard.js';
 import { loadState } from './state.js';
 
 /** Constant-time comparison of two strings of any length. */
@@ -119,7 +119,8 @@ export function startServer(o: ServeOptions): http.Server {
       res.writeHead(429, { ...base, 'Retry-After': '60' }).end('Too many attempts');
       return;
     }
-    const url = (req.url ?? '/').split('?')[0];
+    const [url, query = ''] = (req.url ?? '/').split('?') as [string, string?];
+    const lane: Lane = new URLSearchParams(query).get('lane') === 'vote' ? 'vote' : 'v2';
     if (url === '/healthz') {
       res.writeHead(200, base).end('ok');
       return;
@@ -137,7 +138,7 @@ export function startServer(o: ServeOptions): http.Server {
     }
     fails.delete(ip);
     const now = Date.now();
-    const st = loadState(`${o.dataDir}/paper-state.json`);
+    const st = loadState(`${o.dataDir}/${LANES[lane].file}`);
 
     if (req.method === 'POST' && url === '/api/control') {
       const json = { ...base, 'Content-Type': 'application/json' };
@@ -173,7 +174,7 @@ export function startServer(o: ServeOptions): http.Server {
         res.writeHead(503, base).end('no state');
         return;
       }
-      res.writeHead(200, { ...base, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="paper-fills.csv"' }).end(fillsCsv(st));
+      res.writeHead(200, { ...base, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${lane === 'vote' ? 'vote' : 'paper'}-fills.csv"` }).end(fillsCsv(st));
       return;
     }
     if (req.method !== 'GET' || (url !== '/' && url !== '/fragment')) {
@@ -184,10 +185,10 @@ export function startServer(o: ServeOptions): http.Server {
     const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
     const empty = '<p>No paper state yet.</p>';
     if (url === '/fragment') {
-      res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderBody(st, now, live(o, nonce)) : empty);
+      res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderBody(st, now, live(o, nonce), lane) : empty);
       return;
     }
-    res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderDashboard(st, now, live(o, nonce)) : `<!DOCTYPE html><title>No data</title>${empty}`);
+    res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderDashboard(st, now, live(o, nonce), lane) : `<!DOCTYPE html><title>No data</title>${empty}`);
   });
   srv.listen(o.port);
   return srv;
