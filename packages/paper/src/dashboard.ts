@@ -262,7 +262,7 @@ ${live?.extras ? renderLogSettings(live.extras.events, { reserve: '30%', alloc: 
 <footer>${esc(L.name)} lane · decision bar ${esc(lastDecision?.asOf ?? '-')} (UTC) · page built ${esc(fmt(now, 'UTC'))} UTC / ${esc(fmt(now, 'Asia/Jakarta'))} WIB. Fee rates are unverified legacy values, so profit is indicative only.</footer>`;
 }
 
-const CSS = `
+export const CSS = `
 :root{--bg:#f3f5f8;--card:#fff;--ink:#121c26;--muted:#5d6c7b;--line:#dce3ea;--accent:#0e6c79;--good:#17794a;--warn:#9a5b00;--crit:#b3261e;--good-bg:#e3f3ea;--warn-bg:#fcefd6;--crit-bg:#fbe8e6;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"SF Mono",Consolas,monospace}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0b1118;--card:#131c26;--ink:#e6edf3;--muted:#8fa1b2;--line:#25323f;--accent:#4cc3d1;--good:#58c98a;--warn:#e0a24a;--crit:#ff8a80;--good-bg:#12301f;--warn-bg:#35280f;--crit-bg:#3a1b19;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#0b1118;--card:#131c26;--ink:#e6edf3;--muted:#8fa1b2;--line:#25323f;--accent:#4cc3d1;--good:#58c98a;--warn:#e0a24a;--crit:#ff8a80;--good-bg:#12301f;--warn-bg:#35280f;--crit-bg:#3a1b19;color-scheme:dark}
@@ -301,7 +301,7 @@ td.n,th.n,.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabul
 .hist{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:13px}details summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:10px}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;max-width:380px}dialog::backdrop{background:rgba(0,0,0,.5)}
 footer{color:var(--muted);font-size:12px}
-.lanes{display:flex;gap:6px}.lanes a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;font-size:14px;min-height:36px;display:inline-flex;align-items:center}
+.lanes{display:flex;flex-wrap:wrap;gap:6px}.lanes a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;font-size:14px;min-height:36px;display:inline-flex;align-items:center}
 .lanes a[aria-current="page"]{background:var(--accent);color:var(--card);border-color:transparent}
 @media(max-width:520px){body{padding:10px}.banner b{font-size:18px}.tile .v{font-size:17px}}
 `;
@@ -321,7 +321,7 @@ setInterval(refresh,30000);
 /** Full HTML document. `live` adds the control and system panels plus auto-refresh; without it the page is a static, script-free snapshot. */
 export function renderDashboard(st: PaperState, now: number, live?: LiveInfo, lane: Lane = 'v2'): string {
   const nav = live
-    ? `<nav class="lanes" aria-label="Paper lanes">${(Object.keys(LANES) as Lane[]).map((k) => `<a href="${k === 'v2' ? '/' : `/?lane=${k}`}"${k === lane ? ' aria-current="page"' : ''}>${esc(LANES[k].name)}</a>`).join('')}</nav>`
+    ? `<nav class="lanes" aria-label="Paper lanes">${(Object.keys(LANES) as Lane[]).map((k) => `<a href="${k === 'v2' ? '/' : `/?lane=${k}`}"${k === lane ? ' aria-current="page"' : ''}>${esc(LANES[k].name)}</a>`).join('')}<a href="/charts">Charts</a></nav>`
     : '';
   return `<!DOCTYPE html>
 <html lang="en">

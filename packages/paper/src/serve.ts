@@ -7,6 +7,7 @@ import type { HealthSnapshot, MarketSnapshot } from './panels.js';
 import type { MakerReport } from './maker/run.js';
 import { LANES, renderBody, renderDashboard, type Lane, type LiveInfo } from './dashboard.js';
 import { loadState } from './state.js';
+import { renderChartsPage, type VoteCharts } from './charts.js';
 
 /** Constant-time comparison of two strings of any length. */
 export function safeEqual(a: string, b: string): boolean {
@@ -175,6 +176,13 @@ export function startServer(o: ServeOptions): http.Server {
         return;
       }
       res.writeHead(200, { ...base, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${lane === 'vote' ? 'vote' : 'paper'}-fills.csv"` }).end(fillsCsv(st));
+      return;
+    }
+    if (req.method === 'GET' && url === '/charts') {
+      // Static page (no script): candles + signals of the momentum-vote lane, data written by the daemon.
+      const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+      const page = renderChartsPage(readJson<VoteCharts>(`${o.dataDir}/vote-charts.json`), loadState(`${o.dataDir}/${LANES.vote.file}`), now);
+      res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(page);
       return;
     }
     if (req.method !== 'GET' || (url !== '/' && url !== '/fragment')) {

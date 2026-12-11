@@ -12,6 +12,7 @@ import { renderDashboard } from './dashboard.js';
 import { startServer } from './serve.js';
 import { runMakerLab } from './maker/run.js';
 import { buildHealth, buildMarket } from './panels.js';
+import { buildVoteCharts } from './charts.js';
 import type { MakerReport } from './maker/run.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
 
@@ -203,8 +204,10 @@ async function tickVote(file: string, dry: boolean, paused = false) {
     report.skipped = 'partial_data_exits_only';
     rt.lastAsOf = prevAsOf;
   }
-  if (!dry) saveState(file, snapshot(rt));
-  return report;
+  const after = snapshot(rt);
+  if (!dry) saveState(file, after);
+  // Chart data for the dashboard (candles, votes, regime, trailing stops), from the bars already in memory.
+  return Object.assign(report, { _charts: buildVoteCharts(m.bars, after, now) });
 }
 
 /** Operator "close everything" for the paper account (see runFlatten). */
@@ -309,6 +312,13 @@ async function daemon(): Promise<void> {
     const after = loadState(file);
     if (after) fs.writeFileSync(`${dir}/index.html`, renderDashboard(after, Date.now()));
   };
+  const writeCharts = (c: unknown): void => {
+    try {
+      fs.writeFileSync(`${dir}/vote-charts.json`, JSON.stringify(c));
+    } catch (e) {
+      log({ event: 'charts_error', error: String((e as Error).message).slice(0, 200) });
+    }
+  };
   const setAck = (patch: Partial<ReturnType<typeof readAck>>, kind: string, result: string): void =>
     writeAck(ctl, { ...readAck(ctl), ...patch, last: { at: Date.now(), kind, result } });
   const runScheduled = async (reason: string): Promise<void> => {
@@ -331,6 +341,7 @@ async function daemon(): Promise<void> {
     const paused = readControl(ctl).paused;
     try {
       const r = await tickVote(voteFile, false, paused);
+      if ('_charts' in r) writeCharts(r._charts);
       if ('positions' in r) {
         lastVote = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length, paused, coverage: r.vote?.coverage };
         nextVoteTry = r.skipped ? Date.now() + 30 * 60_000 : 0;
@@ -400,6 +411,15 @@ async function daemon(): Promise<void> {
           log({ event: 'health_error', error: String((e as Error).message).slice(0, 200) });
         }
       }
+      if (!fs.existsSync(`${dir}/vote-charts.json`)) {
+        // First start after an upgrade: chart data without deciding anything (dry, paused).
+        try {
+          const r = await tickVote(voteFile, true, true);
+          if ('_charts' in r) writeCharts(r._charts);
+        } catch (e) {
+          log({ event: 'charts_error', error: String((e as Error).message).slice(0, 200) });
+        }
+      }
       if (!fs.existsSync(`${dir}/market.json`)) {
         // First start on a host that already ran its daily tick: build the market view without trading.
         try {
@@ -442,7 +462,10 @@ if (cmd === 'init') {
   console.log(`wrote ${out}`);
 } else if (cmd === 'vote-tick') {
   const r = await tickVote(flag('state') ?? 'vote-state.json', has('dry'), has('paused'));
-  console.log(JSON.stringify(r, null, 1));
+  const { _charts, ...shown } = r as typeof r & { _charts?: unknown };
+  console.log(JSON.stringify(shown, null, 1));
+  const out = flag('charts');
+  if (out && _charts) fs.writeFileSync(out, JSON.stringify(_charts));
   if (has('dry')) console.log('--dry: state NOT saved');
 } else if (cmd === 'tick') {
   const r = await tickOnce(stateFile, has('dry'));

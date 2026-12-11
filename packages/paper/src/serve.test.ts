@@ -142,4 +142,17 @@ describe('second lane', () => {
     expect(page).toContain("fetch('/fragment'+location.search");
     expect((await fetch(`${base}/fragment?lane=vote`, { headers: A })).status).toBe(200);
   });
+  it('/charts: behind auth, script-free CSP, placeholder until the daemon wrote the data, then one chart per pair', async () => {
+    expect((await fetch(`${base}/charts`)).status).toBe(401);
+    const r0 = await fetch(`${base}/charts`, { headers: A });
+    expect(r0.status).toBe(200);
+    expect(r0.headers.get('content-security-policy')).not.toContain('script-src');
+    expect(await r0.text()).toContain('No chart data yet');
+    const t = Date.UTC(2026, 11, 1);
+    const pair = (symbol: string, role: string) => ({ symbol, role, t: [t, t + 86_400_000], o: [10, 11], h: [12, 12], l: [9, 10], c: [11, 11.5], votes: [2, 3], lines: {}, trail: null });
+    fs.writeFileSync(path.join(dir, 'vote-charts.json'), JSON.stringify({ version: 1, builtAt: t, asOf: t + 86_400_000, regime: [], pairs: [pair('btc_idr', 'benchmark'), pair('voteonly_idr', 'universe')] }));
+    const html = await (await fetch(`${base}/charts`, { headers: A })).text();
+    expect(html.match(/<svg class="cs"/g)).toHaveLength(2);
+    expect(html).toContain('VOTEONLY/IDR');
+  });
 });
