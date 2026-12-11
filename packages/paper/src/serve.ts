@@ -7,7 +7,9 @@ import type { HealthSnapshot, MarketSnapshot } from './panels.js';
 import type { MakerReport } from './maker/run.js';
 import { LANES, renderBody, renderDashboard, type Lane, type LiveInfo } from './dashboard.js';
 import { loadState } from './state.js';
+import { shell } from './ui.js';
 import { renderChartsPage, type VoteCharts } from './charts.js';
+import { renderSystemBody, renderSystemPage } from './system.js';
 
 /** Constant-time comparison of two strings of any length. */
 export function safeEqual(a: string, b: string): boolean {
@@ -121,7 +123,10 @@ export function startServer(o: ServeOptions): http.Server {
       return;
     }
     const [url, query = ''] = (req.url ?? '/').split('?') as [string, string?];
-    const lane: Lane = new URLSearchParams(query).get('lane') === 'vote' ? 'vote' : 'v2';
+    const qs = new URLSearchParams(query);
+    // Pages: / (V2), /vote, /charts, /system. The fragment of a live page is /fragment?page=<id>.
+    const page = url === '/vote' ? 'vote' : url === '/system' ? 'system' : url === '/fragment' ? (qs.get('page') ?? qs.get('lane') ?? 'v2') : 'v2';
+    const lane: Lane = page === 'vote' || qs.get('lane') === 'vote' ? 'vote' : 'v2';
     if (url === '/healthz') {
       res.writeHead(200, base).end('ok');
       return;
@@ -185,18 +190,30 @@ export function startServer(o: ServeOptions): http.Server {
       res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(page);
       return;
     }
-    if (req.method !== 'GET' || (url !== '/' && url !== '/fragment')) {
+    if (req.method === 'GET' && url === '/' && qs.get('lane') === 'vote') {
+      // Old bookmark of the vote lane.
+      res.writeHead(302, { ...base, Location: '/vote' }).end();
+      return;
+    }
+    if (req.method !== 'GET' || (url !== '/' && url !== '/vote' && url !== '/system' && url !== '/fragment')) {
       res.writeHead(404, base).end('Not found');
       return;
     }
     const nonce = crypto.randomBytes(16).toString('base64');
     const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
-    const empty = '<p>No paper state yet.</p>';
-    if (url === '/fragment') {
-      res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderBody(st, now, live(o, nonce), lane) : empty);
+    const html = { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp };
+    const empty = '<section class="hero"><p class="state">Belum ada data akun</p><p class="why">File akun simulasi belum dibuat. Program paper membuatnya saat pertama kali berjalan.</p></section>';
+    if (page === 'system') {
+      const v2 = loadState(`${o.dataDir}/${LANES.v2.file}`);
+      const vote = loadState(`${o.dataDir}/${LANES.vote.file}`);
+      res.writeHead(200, html).end(url === '/fragment' ? renderSystemBody(now, live(o, nonce), v2, vote) : renderSystemPage(now, live(o, nonce), v2, vote));
       return;
     }
-    res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(st ? renderDashboard(st, now, live(o, nonce), lane) : `<!DOCTYPE html><title>No data</title>${empty}`);
+    if (url === '/fragment') {
+      res.writeHead(200, html).end(st ? renderBody(st, now, live(o, nonce), lane) : empty);
+      return;
+    }
+    res.writeHead(200, html).end(st ? renderDashboard(st, now, live(o, nonce), lane) : shell({ title: LANES[lane].name, page: lane, body: empty }));
   });
   srv.listen(o.port);
   return srv;

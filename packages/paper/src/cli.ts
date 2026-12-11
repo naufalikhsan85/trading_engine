@@ -120,6 +120,8 @@ async function tickOnce(file: string, dry: boolean, paused = false) {
  * ranking over a half-written day would be wrong.
  */
 const VOTE_MIN_PAIRS = Number(process.env.PAPER_VOTE_MIN_PAIRS ?? 150);
+/** Always on the charts page (watched, never traded by the lane), e.g. HART: thin volume, ~7% spread. */
+const CHART_WATCH = (process.env.PAPER_CHART_WATCH ?? 'hart_idr').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 async function loadVoteMarket(now: number) {
   const url = dbUrl();
   if (!url) throw new Error('DATABASE_URL required (read-only access to md_* is enough)');
@@ -129,11 +131,21 @@ async function loadVoteMarket(now: number) {
       (s) => s.quote.toUpperCase() === 'IDR' && s.status === 'trading' && s.stepSize && s.minNotional && !STABLES.has(s.base.toLowerCase()) && !EXCLUDED.has(s.symbol),
     );
     const windowStart = Math.floor(now / DAY) * DAY - 340 * DAY;
+    const load = async (sym: string): Promise<VoteBar[]> =>
+      (await reader.getCandles('indodax', sym, '1d', { from: windowStart, to: now }))
+        .filter((x) => x.openTime + DAY <= now && Number(x.close) > 0)
+        .map((x) => ({ time: x.openTime, open: Number(x.open), high: Number(x.high), low: Number(x.low), close: Number(x.close), volume: Number(x.volume) }));
     const bars = new Map<string, VoteBar[]>();
     for (const s of syms) {
-      const c = await reader.getCandles('indodax', s.symbol, '1d', { from: windowStart, to: now });
-      const fin = c.filter((x) => x.openTime + DAY <= now && Number(x.close) > 0);
-      if (fin.length) bars.set(s.symbol, fin.map((x) => ({ time: x.openTime, open: Number(x.open), high: Number(x.high), low: Number(x.low), close: Number(x.close), volume: Number(x.volume) })));
+      const b = await load(s.symbol);
+      if (b.length) bars.set(s.symbol, b);
+    }
+    // Pairs charted for the operator but never traded by the lane (not part of the ranking).
+    const watch = new Map<string, VoteBar[]>();
+    for (const sym of CHART_WATCH) {
+      if (bars.has(sym)) continue;
+      const b = await load(sym);
+      if (b.length) watch.set(sym, b);
     }
     const bench = bars.get('btc_idr');
     const asOf = bench?.[bench.length - 1]?.time ?? NaN;
@@ -169,7 +181,7 @@ async function loadVoteMarket(now: number) {
       if (perp) fundingMap.set(s.symbol, bySym.get(perp)!);
     }
     const markets = new Map(syms.filter((s) => bars.has(s.symbol)).map((s) => [s.symbol, { stepSize: s.stepSize as string, minNotional: s.minNotional as string }]));
-    return { bars, windowStart, quoteVolume, funding: fundingMap, markets, complete, coverage: `${have}/${prev} pairs have the ${Number.isFinite(asOf) ? new Date(asOf).toISOString().slice(0, 10) : '?'} bar; binance volume ${quoteVolume.size}, funding ${fundingMap.size}` };
+    return { bars, watch, windowStart, quoteVolume, funding: fundingMap, markets, complete, coverage: `${have}/${prev} pairs have the ${Number.isFinite(asOf) ? new Date(asOf).toISOString().slice(0, 10) : '?'} bar; binance volume ${quoteVolume.size}, funding ${fundingMap.size}` };
   } finally {
     await close();
   }
@@ -207,7 +219,7 @@ async function tickVote(file: string, dry: boolean, paused = false) {
   const after = snapshot(rt);
   if (!dry) saveState(file, after);
   // Chart data for the dashboard (candles, votes, regime, trailing stops), from the bars already in memory.
-  return Object.assign(report, { _charts: buildVoteCharts(m.bars, after, now) });
+  return Object.assign(report, { _charts: buildVoteCharts(new Map([...m.bars, ...m.watch]), after, now, 120, 'btc_idr', CHART_WATCH) });
 }
 
 /** Operator "close everything" for the paper account (see runFlatten). */

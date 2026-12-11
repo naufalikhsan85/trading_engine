@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bar } from '@algo/strategy';
-import { buildFills, buildMarket, fillsCsv, renderHealth, renderHistory, renderLogSettings, renderMaker, renderMarket } from './panels.js';
+import { buildFills, buildMarket, fillsCsv, renderHealth, renderHistory, renderLogSettings, renderMaker, renderMarket, healthSplit } from './panels.js';
 import type { PaperState } from './state.js';
 
 const state = (ledgerEvents: unknown[]): PaperState => ({ version: 1, ledgerEvents, journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] }) as unknown as PaperState;
@@ -42,13 +42,28 @@ describe('market snapshot', () => {
 
 describe('panel rendering', () => {
   it('handles missing data without throwing and escapes content', () => {
-    expect(renderMarket(null)).toContain('Market');
-    expect(renderHealth(null, null, 0)).toContain('Data health');
-    expect(renderMaker(null)).toContain('Maker lab');
-    expect(renderHistory(state([]))).toContain('No fills yet');
+    expect(renderMarket(null)).toContain('Keputusan terakhir');
+    expect(renderHealth(null, null, 0)).toContain('Kesehatan data');
+    expect(renderMaker(null)).toContain('Riset order maker');
+    expect(renderHistory(state([]))).toContain('Laba-rugi dan transaksi');
     const html = renderLogSettings(['{"t":"2026-01-01T00:00:00Z","event":"<script>alert(1)</script>"}', 'not json <b>'], { reserve: '30%', alloc: '70%' }, { buy: '0.1', sell: '0.2' });
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('not json &lt;b&gt;');
+  });
+});
+
+describe('healthSplit', () => {
+  it('separates pairs the collector no longer follows and flags only late live ones', () => {
+    const h = { at: 0, perHour: { tickers: 1, trades: 0, books: 0, candles: 0 }, dbBytes: 0, tables: [], pairs: [
+      { symbol: 'btc_idr', candleAgeMin: 156, tickerAgeSec: 9 },
+      { symbol: 'eth_idr', candleAgeMin: 260, tickerAgeSec: 9 },
+      { symbol: 'neon_idr', candleAgeMin: 1596, tickerAgeSec: null },
+    ] } as never;
+    const r = healthSplit(h);
+    expect(r.live.map((p) => p.symbol)).toEqual(['btc_idr', 'eth_idr']);
+    expect(r.dropped.map((p) => p.symbol)).toEqual(['neon_idr']);
+    expect(r.stale.map((p) => p.symbol)).toEqual(['eth_idr']);
+    expect(renderHealth(h, null, 0)).toContain('Tidak dipantau langsung lagi: NEON');
   });
 });

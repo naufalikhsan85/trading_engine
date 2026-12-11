@@ -63,6 +63,13 @@ describe('buildVoteCharts', () => {
     expect(p.trail![p.trail!.length - 1]).toBeCloseTo(d.trail.get('bbb_idr')!.stop, 4);
   });
 
+  it('adds watched pairs at the end, never twice', () => {
+    const st = state({ reports: [report({ vote: { universe: [{ symbol: 'aaa_idr', votes: 4, crowded: false, surging: false, funding14d: null, surge: null }], exits: [], coverage: '', unfiltered: 0, excluded: 0 } })] });
+    const c = buildVoteCharts(bars, st, T0 + n * DAY, 120, 'btc_idr', ['zzz_idr', 'aaa_idr', 'nope_idr']);
+    expect(c.pairs.map((p) => [p.symbol, p.role])).toEqual([['btc_idr', 'benchmark'], ['aaa_idr', 'universe'], ['zzz_idr', 'watch']]);
+    expect(Object.keys(c.pairs[2]!.lines)).toEqual(['sma20', 'bbUpper']);
+  });
+
   it('skips symbols without bars', () => {
     const st = state({ reports: [report({ vote: { universe: [{ symbol: 'nope_idr', votes: 3, crowded: false, surging: false, funding14d: null, surge: null }], exits: [], coverage: '', unfiltered: 0, excluded: 0 } })] });
     expect(buildVoteCharts(bars, st, T0 + n * DAY).pairs.map((p) => p.symbol)).toEqual(['btc_idr']);
@@ -73,15 +80,16 @@ describe('pairStatus', () => {
   const p = { symbol: 'aaa_idr', role: 'universe' as const, t: [T0], o: [1], h: [1], l: [1], c: [1], votes: [4], lines: {}, trail: null };
   const row = (o: object) => ({ vote: { universe: [{ symbol: 'aaa_idr', votes: 4, crowded: false, surging: false, funding14d: null, surge: null, ...o }], exits: [], coverage: '', unfiltered: 0, excluded: 0 } });
   it('explains why a setup was not bought', () => {
-    expect(pairStatus(p, state(), report({ tradeable: false })).label).toBe('SETUP · WAIT');
+    expect(pairStatus(p, state(), report({ tradeable: false })).label).toBe('Siap, menunggu');
     expect(pairStatus(p, state(), report({ tradeable: true, ...row({ crowded: true }) })).detail).toContain('funding');
     expect(pairStatus(p, state(), report({ tradeable: true, ...row({ surging: true }) })).detail).toContain('volume');
-    expect(pairStatus({ ...p, votes: [2] }, state(), report()).label).toBe('NO SIGNAL');
+    expect(pairStatus({ ...p, votes: [2] }, state(), report()).label).toBe('Tidak ada sinyal');
+    expect(pairStatus({ ...p, role: 'watch' }, state(), report({ tradeable: true })).label).toBe('Dipantau');
   });
   it('reports orders and holdings first', () => {
-    expect(pairStatus(p, state(), report({ tradeable: true, actions: [{ symbol: 'aaa_idr', action: 'buy', reason: 'liq#1 votes 4/6 size 3.0%' }] })).label).toBe('BUY');
-    expect(pairStatus(p, state(), report({ actions: [{ symbol: 'aaa_idr', action: 'sell', reason: 'trail_stop' }] })).detail).toContain('trailing stop');
-    expect(pairStatus({ ...p, trail: [0.9] }, state({ stops: { aaa_idr: `0.9|${T0}` } }), report()).label).toBe('HOLD');
+    expect(pairStatus(p, state(), report({ tradeable: true, actions: [{ symbol: 'aaa_idr', action: 'buy', reason: 'liq#1 votes 4/6 size 3.0%' }] })).label).toBe('Beli');
+    expect(pairStatus(p, state(), report({ actions: [{ symbol: 'aaa_idr', action: 'sell', reason: 'trail_stop' }] })).detail).toContain('batas jual');
+    expect(pairStatus({ ...p, trail: [0.9] }, state({ stops: { aaa_idr: `0.9|${T0}` } }), report()).label).toBe('Dipegang');
   });
 });
 
@@ -101,8 +109,8 @@ describe('rendering', () => {
     expect(svg).toContain('class="cu"');
     expect(svg).toContain('class="trail"');
     expect(svg).toContain('class="mb"');
-    expect(svg).toContain('<title>BUY 10 @ Rp355');
-    expect(svg).toMatch(/aria-label="AAA\/IDR daily candles, 120 days/);
+    expect(svg).toContain('<title>Beli 10 pada Rp355,');
+    expect(svg).toMatch(/aria-label="Candle harian AAA, 120 hari sampai/);
     expect(svg).toContain('class="reg"');
   });
 
@@ -110,23 +118,24 @@ describe('rendering', () => {
     const html = renderChartsPage(c, st, T0 + n * DAY);
     expect(html).toContain('id="btc_idr"');
     expect(html).toContain('id="aaa_idr"');
-    expect(html).toContain('REGIME ON');
-    expect(html).toContain('HOLD');
-    expect(html).toContain('not a short');
-    expect(html).toContain('aria-current="page">Charts');
+    expect(html).toContain('Tren naik');
+    expect(html).toContain('Dipegang');
+    expect(html).toContain('bukan short');
+    expect(html).toContain('aria-current="page">Grafik');
     expect(html).not.toContain('<script');
   });
 
   it('page without data explains when it appears; symbols are escaped', () => {
-    expect(renderChartsPage(null, null, T0)).toContain('No chart data yet');
+    expect(renderChartsPage(null, null, T0)).toContain('Grafik belum tersedia');
     const evil = { ...c, pairs: [{ ...c.pairs[1]!, symbol: '<b>x_idr' }] };
     expect(renderChartsPage(evil, null, T0)).not.toContain('<b>x');
   });
 
   it('compact prices', () => {
-    expect(fmtPrice(1_523_000_000)).toBe('1.52B');
-    expect(fmtPrice(845_300_000)).toBe('845.3M');
-    expect(fmtPrice(12_400)).toBe('12.4K');
-    expect(fmtPrice(0.015312)).toBe('0.0153');
+    expect(fmtPrice(1_523_000_000)).toBe('1,52 M');
+    expect(fmtPrice(845_300_000)).toBe('845,3 jt');
+    expect(fmtPrice(12_400)).toBe('12,4 rb');
+    expect(fmtPrice(4_250)).toBe('4.250');
+    expect(fmtPrice(0.015312)).toBe('0,0153');
   });
 });

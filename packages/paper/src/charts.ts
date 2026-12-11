@@ -1,6 +1,6 @@
 import { smaArr, voteIndicators, VOTE_DEFAULTS, type VoteBar } from '@algo/strategy';
 import { buildFills, type Fill } from './panels.js';
-import { CSS, LANES, type Lane } from './dashboard.js';
+import { badge, barDate, coin, esc, price, shell, table, wib, type Tone } from './ui.js';
 import type { PaperState, TickReport } from './state.js';
 
 /**
@@ -16,7 +16,8 @@ const r6 = (v: number | undefined): number | null => (v !== undefined && Number.
 
 export interface ChartSeries {
   symbol: string;
-  role: 'benchmark' | 'held' | 'universe';
+  /** benchmark = BTC (regime), held = open position, universe = liquid top 10, watch = always charted, never traded. */
+  role: 'benchmark' | 'held' | 'universe' | 'watch';
   t: number[];
   o: number[];
   h: number[];
@@ -56,10 +57,15 @@ const entryBarOf = (v: string | undefined): number | null => {
  * Indicators are computed on the full history the caller passes (the lane loads ~340 days) so the warm-up matches
  * the strategy; only the tail is kept to keep the file small.
  */
-export function buildVoteCharts(bars: ReadonlyMap<string, readonly VoteBar[]>, st: PaperState | null, now: number, days = 120, benchmark = 'btc_idr'): VoteCharts {
+export function buildVoteCharts(bars: ReadonlyMap<string, readonly VoteBar[]>, st: PaperState | null, now: number, days = 120, benchmark = 'btc_idr', watch: readonly string[] = []): VoteCharts {
   const rep = lastVoteReport(st);
   const held = Object.keys(st?.stops ?? {});
-  const order: [string, ChartSeries['role']][] = [[benchmark, 'benchmark'], ...held.map((s) => [s, 'held'] as [string, ChartSeries['role']]), ...(rep?.vote?.universe ?? []).map((u) => [u.symbol, 'universe'] as [string, ChartSeries['role']])];
+  const order: [string, ChartSeries['role']][] = [
+    [benchmark, 'benchmark'],
+    ...held.map((s) => [s, 'held'] as [string, ChartSeries['role']]),
+    ...(rep?.vote?.universe ?? []).map((u) => [u.symbol, 'universe'] as [string, ChartSeries['role']]),
+    ...watch.map((s) => [s, 'watch'] as [string, ChartSeries['role']]),
+  ];
   const seen = new Set<string>();
   const pairs: ChartSeries[] = [];
   let regime: VoteCharts['regime'] = [];
@@ -121,25 +127,24 @@ export function buildVoteCharts(bars: ReadonlyMap<string, readonly VoteBar[]>, s
 
 // ---------------------------------------------------------------- rendering
 
-const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string);
-const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-const pill = (t: string, k: 'good' | 'bad' | 'warn' | 'neutral'): string => `<span class="pill ${k}">${esc(t)}</span>`;
-const pairName = (s: string): string => s.replace('_', '/').toUpperCase();
+const day = (ms: number): string => barDate(new Date(ms).toISOString().slice(0, 10));
+const pairName = (s: string): string => coin(s);
 
-/** Compact IDR price: 1.52B, 845.3M, 12.4K, 0.0153. */
+/** Compact IDR price for axis labels: 1,52 M (miliar), 845,3 jt, 12,4 rb, 0,0153. */
 export function fmtPrice(v: number): string {
   const a = Math.abs(v);
-  if (a >= 1e9) return `${(v / 1e9).toFixed(a >= 1e10 ? 1 : 2)}B`;
-  if (a >= 1e6) return `${(v / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M`;
-  if (a >= 1e4) return `${(v / 1e3).toFixed(1)}K`;
-  if (a >= 100) return v.toFixed(0);
-  return Number(v.toPrecision(3)).toString();
+  const f = (x: number, d: number): string => x.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+  if (a >= 1e9) return `${f(v / 1e9, a >= 1e10 ? 1 : 2)} M`;
+  if (a >= 1e6) return `${f(v / 1e6, a >= 1e7 ? 1 : 2)} jt`;
+  if (a >= 1e4) return `${f(v / 1e3, 1)} rb`;
+  if (a >= 100) return Math.round(v).toLocaleString('id-ID');
+  return Number(v.toPrecision(3)).toLocaleString('id-ID', { maximumFractionDigits: 8 });
 }
-const full = (v: number): string => (Math.abs(v) >= 100 ? `Rp${Math.round(v).toLocaleString('id-ID')}` : `Rp${Number(v.toPrecision(4))}`);
+const full = (v: number): string => price(v);
 
 export interface PairStatus {
   label: string;
-  kind: 'good' | 'bad' | 'warn' | 'neutral';
+  kind: Tone;
   detail: string;
 }
 
@@ -148,23 +153,30 @@ export function pairStatus(p: ChartSeries, st: PaperState | null, rep: TickRepor
   const votes = p.votes[p.votes.length - 1] ?? 0;
   const acts = (rep?.actions ?? []).filter((a) => a.symbol === p.symbol);
   const sell = acts.find((a) => a.action === 'sell');
-  if (sell) return { label: 'SELL', kind: 'bad', detail: `exit order placed (${sell.reason === 'trail_stop' ? 'closed below the trailing stop' : sell.reason === 'max_hold' ? '60-day holding limit' : sell.reason})` };
+  if (sell) return { label: 'Jual', kind: 'bad', detail: `Order jual dipasang: ${sell.reason === 'trail_stop' ? 'harga tutup di bawah batas jual' : sell.reason === 'max_hold' ? 'sudah dipegang 60 hari' : sell.reason}.` };
   const buy = acts.find((a) => a.action === 'buy');
-  if (buy) return { label: 'BUY', kind: 'good', detail: `buy order placed: ${buy.reason}` };
+  if (buy) return { label: 'Beli', kind: 'good', detail: `Order beli dipasang (${votes} dari 6 sinyal).` };
   const trail = p.trail ? p.trail[p.trail.length - 1] : null;
-  if (st?.stops[p.symbol] !== undefined) return { label: 'HOLD', kind: 'good', detail: trail ? `open position; exit if a daily close is below ${full(trail)}` : 'open position (entry bar not closed yet)' };
+  if (st?.stops[p.symbol] !== undefined) return { label: 'Dipegang', kind: 'good', detail: trail ? `Dijual bila harga tutup harian di bawah ${full(trail)}.` : 'Baru dibeli; batas jual dihitung setelah candle pertama ditutup.' };
+  if (p.role === 'watch') {
+    return { label: 'Dipantau', kind: 'plain', detail: `${votes} dari 6 sinyal momentum. Hanya dipantau: strategi tidak membelinya karena likuiditasnya jauh di bawah 10 koin teratas dan spread-nya lebar.` };
+  }
   if (p.role === 'benchmark') {
     const on = rep?.tradeable ?? null;
-    return on === null ? { label: 'n/a', kind: 'neutral', detail: 'no decision yet' } : on ? { label: 'REGIME ON', kind: 'good', detail: 'BTC above its 50- and 200-day averages: buys allowed' } : { label: 'REGIME OFF', kind: 'warn', detail: 'BTC below its 50- or 200-day average: no new buys, cash is held' };
+    return on === null
+      ? { label: 'Belum ada', kind: 'plain', detail: 'Belum ada keputusan.' }
+      : on
+        ? { label: 'Tren naik', kind: 'good', detail: 'BTC di atas rata-rata 50 dan 200 hari: strategi boleh membeli.' }
+        : { label: 'Tren turun', kind: 'warn', detail: 'BTC di bawah rata-rata 50 atau 200 hari: tidak ada pembelian baru, modal tetap tunai.' };
   }
   const row = rep?.vote?.universe.find((u) => u.symbol === p.symbol);
-  if (votes < 3) return { label: 'NO SIGNAL', kind: 'neutral', detail: `${votes}/6 momentum votes (needs 3)` };
-  if (rep?.tradeable === false) return { label: 'SETUP · WAIT', kind: 'warn', detail: `${votes}/6 votes, but BTC regime is off: no buy` };
-  if (row?.crowded) return { label: 'SETUP · SKIP', kind: 'warn', detail: `${votes}/6 votes, but futures funding is in the crowded top third` };
-  if (row?.surging) return { label: 'SETUP · SKIP', kind: 'warn', detail: `${votes}/6 votes, but Binance volume is surging (top third)` };
+  if (votes < 3) return { label: 'Tidak ada sinyal', kind: 'plain', detail: `${votes} dari 6 sinyal momentum (perlu minimal 3).` };
+  if (rep?.tradeable === false) return { label: 'Siap, menunggu', kind: 'warn', detail: `${votes} dari 6 sinyal, tapi tren BTC turun, jadi belum dibeli.` };
+  if (row?.crowded) return { label: 'Dilewati', kind: 'warn', detail: `${votes} dari 6 sinyal, tapi funding futures-nya terlalu ramai (sepertiga teratas).` };
+  if (row?.surging) return { label: 'Dilewati', kind: 'warn', detail: `${votes} dari 6 sinyal, tapi volume Binance-nya sedang melonjak (sepertiga teratas).` };
   const other = acts.find((a) => a.action.startsWith('buy_'));
-  if (other) return { label: 'SETUP · NO BUY', kind: 'warn', detail: `${votes}/6 votes; not bought: ${other.reason}` };
-  return { label: 'SETUP', kind: 'warn', detail: `${votes}/6 votes; no buy on the last decision (slots, limits or not in the top 10 by liquidity)` };
+  if (other) return { label: 'Tidak dibeli', kind: 'warn', detail: `${votes} dari 6 sinyal, tidak dibeli: ${other.reason}.` };
+  return { label: 'Siap', kind: 'warn', detail: `${votes} dari 6 sinyal; tidak dibeli pada keputusan terakhir (slot penuh, batas risiko, atau di luar 10 koin paling likuid).` };
 }
 
 const W = 960;
@@ -221,7 +233,7 @@ export function svgCandles(p: ChartSeries, regime: VoteCharts['regime'], fills: 
   for (let i = 0; i < n; i++) {
     const d = new Date(p.t[i]!);
     if (d.getUTCMonth() !== lastM) {
-      if (lastM !== -1) out.push(`<text class="ax" x="${f1(X(i))}" y="${H - 4}">${d.toLocaleString('en', { month: 'short', timeZone: 'UTC' })}${d.getUTCMonth() === 0 ? ` ${d.getUTCFullYear()}` : ''}</text>`);
+      if (lastM !== -1) out.push(`<text class="ax" x="${f1(X(i))}" y="${H - 4}">${d.toLocaleString('id-ID', { month: 'short', timeZone: 'UTC' })}${d.getUTCMonth() === 0 ? ` ${d.getUTCFullYear()}` : ''}</text>`);
       lastM = d.getUTCMonth();
     }
   }
@@ -253,10 +265,10 @@ export function svgCandles(p: ChartSeries, regime: VoteCharts['regime'], fills: 
     const v = p.votes[i] ?? 0;
     out.push(`<rect class="vs${v >= 3 ? ' hit' : ''}" x="${f1(X(i) - step / 2 + 0.5)}" y="${VY}" width="${f1(Math.max(0.5, step - 1))}" height="${VH}" opacity="${(0.15 + (0.85 * v) / 6).toFixed(2)}"/>`);
   }
-  out.push(`<text class="ax" x="${W - PR + 6}" y="${VY + 10}">votes</text>`);
+  out.push(`<text class="ax" x="${W - PR + 6}" y="${VY + 10}">sinyal</text>`);
   // hover targets with the bar's numbers
   for (let i = 0; i < n; i++) {
-    const tip = `${day(p.t[i]!)}  O ${full(p.o[i]!)}  H ${full(p.h[i]!)}  L ${full(p.l[i]!)}  C ${full(p.c[i]!)}  · votes ${p.votes[i] ?? 0}/6${on.get(p.t[i]!) ? ' · BTC regime on' : ''}${p.trail?.[i] != null ? ` · stop ${full(p.trail[i]!)}` : ''}`;
+    const tip = `${day(p.t[i]!)}\nBuka ${full(p.o[i]!)}, tertinggi ${full(p.h[i]!)}, terendah ${full(p.l[i]!)}, tutup ${full(p.c[i]!)}\nSinyal momentum ${p.votes[i] ?? 0} dari 6${on.get(p.t[i]!) ? ', tren BTC naik' : ''}${p.trail?.[i] != null ? `\nBatas jual ${full(p.trail[i]!)}` : ''}`;
     out.push(`<rect class="hov" x="${f1(X(i) - step / 2)}" y="${PT}" width="${f1(step)}" height="${VY + VH - PT}"><title>${esc(tip)}</title></rect>`);
   }
   // paper fills: ▲ under the bar's low (buy), ▼ over its high (sell)
@@ -265,7 +277,7 @@ export function svgCandles(p: ChartSeries, regime: VoteCharts['regime'], fills: 
     const i = p.t.findIndex((t) => fl.at >= t && fl.at < t + DAY);
     if (i < 0) continue;
     const x = X(i);
-    const tip = `${fl.side === 'buy' ? 'BUY' : 'SELL'} ${fl.qty} @ ${full(fl.price)} on ${day(fl.at)}${fl.side === 'sell' ? ` · P&L ${full(fl.pnlIdr)}` : ''}`;
+    const tip = `${fl.side === 'buy' ? 'Beli' : 'Jual'} ${fl.qty.toLocaleString('id-ID', { maximumFractionDigits: 8 })} pada ${full(fl.price)}, ${day(fl.at)}${fl.side === 'sell' ? `, laba-rugi ${full(fl.pnlIdr)}` : ''}`;
     if (fl.side === 'buy') {
       const y = Math.min(PT + PH - 2, Y(p.l[i]!) + 6);
       out.push(`<path class="mb" d="M${f1(x)} ${f1(y)}l6 10h-12Z"><title>${esc(tip)}</title></path>`);
@@ -275,69 +287,68 @@ export function svgCandles(p: ChartSeries, regime: VoteCharts['regime'], fills: 
     }
   }
   const last = p.c[n - 1]!;
-  const label = `${pairName(p.symbol)} daily candles, ${n} days to ${day(p.t[n - 1]!)}, last close ${full(last)}, ${p.votes[n - 1] ?? 0} of 6 momentum votes`;
+  const label = `Candle harian ${pairName(p.symbol)}, ${n} hari sampai ${day(p.t[n - 1]!)}, penutupan terakhir ${full(last)}, ${p.votes[n - 1] ?? 0} dari 6 sinyal momentum`;
   return `<svg class="cs" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`;
 }
 
 const CHART_CSS = `
-.cs{width:100%;height:auto;display:block}.cs .reg{fill:color-mix(in srgb,var(--good) 10%,transparent)}
-.cs .grid{stroke:var(--line);stroke-width:1}.cs .ax{font:11px var(--mono);fill:var(--muted)}
-.cs .cu{fill:var(--good);stroke:var(--good);stroke-width:1}.cs .cd{fill:var(--crit);stroke:var(--crit);stroke-width:1}
-.cs .ov{fill:none;stroke-width:1.5}.cs .sma20{stroke:var(--accent)}.cs .bbUpper{stroke:var(--muted);stroke-dasharray:3 3}
-.cs .sma50{stroke:#d28a00}.cs .sma200{stroke:#8a5cf6}.cs .trail{fill:none;stroke:var(--crit);stroke-width:2;stroke-dasharray:6 4}
-.cs .vs{fill:var(--muted)}.cs .vs.hit{fill:var(--accent)}.cs .hov{fill:transparent}.cs .hov:hover{fill:color-mix(in srgb,var(--ink) 7%,transparent)}
-.cs .mb{fill:var(--good);stroke:var(--card);stroke-width:1.5}.cs .ms{fill:var(--crit);stroke:var(--card);stroke-width:1.5}
-.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0;list-style:none;font-size:13px;color:var(--muted)}
-.legend i{display:inline-block;width:18px;height:10px;margin-right:6px;vertical-align:middle;border-radius:2px}
-.jump{display:flex;flex-wrap:wrap;gap:6px}.jump a{font:500 13px var(--mono);padding:3px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none}
-/* phones: keep labels readable by giving the chart a minimum width; RTL scroll container opens at the newest candles */
+.cs{width:100%;height:auto;display:block;margin-top:6px}.cs .reg{fill:color-mix(in srgb,var(--up) 11%,transparent)}
+.cs .grid{stroke:var(--rule);stroke-width:1}.cs .ax{font:12px var(--font);fill:var(--pencil)}
+.cs .cu{fill:var(--up);stroke:var(--up);stroke-width:1}.cs .cd{fill:var(--down);stroke:var(--down);stroke-width:1}
+.cs .ov{fill:none;stroke-width:1.6}.cs .sma20{stroke:var(--accent)}.cs .bbUpper{stroke:var(--pencil);stroke-dasharray:3 3}
+.cs .sma50{stroke:#c98200}.cs .sma200{stroke:#7c5ce0}.cs .trail{fill:none;stroke:var(--down);stroke-width:2;stroke-dasharray:6 4}
+.cs .vs{fill:var(--pencil)}.cs .vs.hit{fill:var(--accent)}.cs .hov{fill:transparent}.cs .hov:hover{fill:color-mix(in srgb,var(--ink) 7%,transparent)}
+.cs .mb{fill:var(--up);stroke:var(--sheet);stroke-width:1.5}.cs .ms{fill:var(--down);stroke:var(--sheet);stroke-width:1.5}
+.key{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:6px 22px;margin:10px 0 0;padding:0;list-style:none;font-size:14px}
+.key i{display:inline-block;width:20px;height:11px;margin-right:8px;vertical-align:middle;border-radius:2px}
+.key .bg{background:color-mix(in srgb,var(--up) 22%,transparent)}.key .hit{background:var(--accent)}.key .tr{height:0;border-top:2px dashed var(--down);border-radius:0}
+.key .m20{height:0;border-top:2px solid var(--accent);border-radius:0}.key .bb{height:0;border-top:2px dashed var(--pencil);border-radius:0}
+.key .m50{height:0;border-top:2px solid #c98200;border-radius:0}.key .m200{height:0;border-top:2px solid #7c5ce0;border-radius:0}
+.jump{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:14px}
+.ch h2{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ch .lede{margin-bottom:4px}
+/* phones: keep labels readable with a minimum chart width; the RTL scroll box opens at the newest candles */
 @media(max-width:700px){.cwrap{overflow-x:auto;direction:rtl}.cwrap .cs{min-width:760px;direction:ltr}}
-.ch h3{margin:0;font-size:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ch p{margin:4px 0 10px;color:var(--muted);font-size:13px}
 `;
 
 /** Full page: legend, summary table and one chart per pair. Static (no script); the data changes once a day. */
 export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, now: number): string {
-  const nav = `<nav class="lanes" aria-label="Pages">${(Object.keys(LANES) as Lane[]).map((k) => `<a href="${k === 'v2' ? '/' : `/?lane=${k}`}">${esc(LANES[k].name)}</a>`).join('')}<a href="/charts" aria-current="page">Charts</a></nav>`;
   const rep = lastVoteReport(st);
   const fills = st ? buildFills(st).fills : [];
   let body: string;
   if (!c || c.pairs.length === 0) {
-    body = `<section class="card"><p>No chart data yet. The paper daemon writes it after the momentum-vote lane's daily decision (from 00:45 UTC / 07:45 WIB).</p></section>`;
+    body = `<section class="hero"><p class="state">Grafik belum tersedia</p><p class="why">Grafik dibuat setiap hari setelah Strategi Vote memutuskan, sekitar 07.45 WIB. Buka lagi halaman ini setelah itu.</p></section>`;
   } else {
     const st2 = c.pairs.map((p) => ({ p, s: pairStatus(p, st, rep) }));
-    const rows = st2
-      .map(({ p, s }) => `<tr><td><a href="#${esc(p.symbol)}">${esc(pairName(p.symbol))}</a>${p.role === 'benchmark' ? ' <span class="muted">(regime)</span>' : ''}</td><td>${pill(s.label, s.kind)}</td><td class="n">${p.votes[p.votes.length - 1] ?? 0}/6</td><td class="n">${esc(full(p.c[p.c.length - 1] ?? 0))}</td><td>${esc(s.detail)}</td></tr>`)
-      .join('');
+    const rows = st2.map(({ p, s }) => [
+      `<a href="#${esc(p.symbol)}">${esc(pairName(p.symbol))}</a>${p.role === 'benchmark' ? ' <span class="empty">(penentu tren)</span>' : p.role === 'watch' ? ' <span class="empty">(dipantau)</span>' : ''}`,
+      badge(s.label, s.kind),
+      `${p.votes[p.votes.length - 1] ?? 0} dari 6`,
+      full(p.c[p.c.length - 1] ?? 0),
+      esc(s.detail),
+    ]);
+    const bench = st2.find((x) => x.p.role === 'benchmark');
+    const liquid = st2.filter((x) => x.p.role === 'universe' || x.p.role === 'held');
+    const setups = liquid.filter((x) => (x.p.votes[x.p.votes.length - 1] ?? 0) >= 3).length;
+    const held = Object.keys(st?.stops ?? {}).length;
+    const headline = held > 0 ? `${held} koin dipegang` : bench?.s.kind === 'good' ? 'Tren BTC naik, boleh membeli' : 'Tren BTC turun, belum membeli';
     const charts = st2
-      .map(({ p, s }) => `<section class="card ch" id="${esc(p.symbol)}"><h3>${esc(pairName(p.symbol))} ${pill(s.label, s.kind)}</h3><p>${esc(s.detail)}</p><div class="cwrap">${svgCandles(p, c.regime, fills)}</div></section>`)
+      .map(({ p, s }) => `<section class="ch" id="${esc(p.symbol)}"><h2>${esc(pairName(p.symbol))} ${badge(s.label, s.kind)}</h2><p class="lede">${esc(s.detail)}</p><div class="cwrap">${svgCandles(p, c.regime, fills)}</div></section>`)
       .join('');
-    body = `<section class="card"><h2>How to read</h2><ul class="legend">
-<li><i style="background:color-mix(in srgb,var(--good) 25%,transparent)"></i>green background: BTC above its 50- and 200-day averages, buys allowed</li>
-<li><i style="background:var(--accent)"></i>votes strip: bright = at least 3 of 6 momentum conditions (setup)</li>
-<li><span class="up">▲</span> paper buy · <span class="down">▼</span> paper sell</li>
-<li><i style="background:var(--crit);height:3px"></i>trailing stop of an open position</li>
-<li><i style="background:var(--accent);height:3px"></i>20-day average · <i style="background:var(--muted);height:3px"></i>Bollinger upper band</li>
-<li><i style="background:#d28a00;height:3px"></i>BTC 50-day · <i style="background:#8a5cf6;height:3px"></i>BTC 200-day average</li>
-</ul><p class="hint">Spot account only: a sell signal means "exit a coin that is held", not a short. Signals come from the paper strategy that passed the backtest; they are not advice, and past results do not guarantee future ones. Hover a candle for its prices.</p></section>
-<section class="card"><h2>Signals on ${esc(day(c.asOf))} (daily close, UTC)</h2><div class="scroll"><table><thead><tr><th>Pair</th><th>Status</th><th class="n">Votes</th><th class="n">Close</th><th>Why</th></tr></thead><tbody>${rows}</tbody></table></div>
-<div class="jump" style="margin-top:10px">${c.pairs.map((p) => `<a href="#${esc(p.symbol)}">${esc(pairName(p.symbol))}</a>`).join('')}</div></section>
+    body = `<section class="hero"><p class="state ${held > 0 || bench?.s.kind === 'good' ? 'in' : 'warn'}">${esc(headline)}</p>
+<p class="why">Sinyal Strategi Vote pada penutupan ${esc(day(c.asOf))}: ${setups} dari ${liquid.length} koin likuid punya minimal 3 dari 6 sinyal momentum.</p>
+<p class="meta">Akun spot: tanda jual berarti menjual koin yang sedang dipegang, bukan short. Sinyal ini dari strategi simulasi yang lolos uji historis; bukan saran investasi, dan hasil masa lalu tidak menjamin hasil berikutnya.</p></section>
+<section><h2>Ringkasan sinyal</h2>${table([{ label: 'Koin' }, { label: 'Status' }, { label: 'Sinyal', num: true }, { label: 'Harga tutup', num: true }, { label: 'Keterangan' }], rows)}</section>
+<section><h2>Cara membaca grafik</h2><ul class="key">
+<li><i class="bg"></i>Latar hijau: tren BTC naik, strategi boleh membeli</li>
+<li><i class="hit"></i>Kotak di bawah candle: makin terang makin banyak sinyal; biru = minimal 3</li>
+<li><span class="up">▲</span>&nbsp;beli dan <span class="down">▼</span>&nbsp;jual di akun simulasi</li>
+<li><i class="tr"></i>Batas jual (trailing stop) posisi yang dipegang</li>
+<li><i class="m20"></i>Rata-rata 20 hari, <i class="bb"></i>pita Bollinger atas</li>
+<li><i class="m50"></i>BTC rata-rata 50 hari, <i class="m200"></i>200 hari</li>
+</ul><p class="note">Di komputer, arahkan kursor ke candle untuk melihat harganya. Di HP, geser grafik ke kiri untuk melihat hari-hari sebelumnya.</p>
+<nav class="jump" aria-label="Lompat ke grafik">${c.pairs.map((p) => `<a href="#${esc(p.symbol)}">${esc(pairName(p.symbol))}</a>`).join('')}</nav></section>
 ${charts}`;
   }
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Signal charts · Indodax Paper Monitor</title>
-<style>${CSS}${CHART_CSS}</style>
-</head>
-<body>
-<main>
-<header class="top"><h1>Indodax Paper Monitor · Charts</h1>${nav}<span class="tag">PAPER</span></header>
-${body}
-<footer>Momentum-vote lane · charts built ${c ? esc(new Date(c.builtAt).toISOString().slice(0, 16).replace('T', ' ')) : '-'} UTC · page ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC</footer>
-</main>
-</body>
-</html>
-`;
+  body += `<footer>Grafik Strategi Vote: ${c ? `dibuat ${esc(wib(c.builtAt))}` : 'belum dibuat'}. Halaman dibuat ${esc(wib(now))}.</footer>`;
+  return shell({ title: 'Grafik', page: 'charts', body, extraCss: CHART_CSS });
 }

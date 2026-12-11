@@ -25,7 +25,7 @@ The paper daemon runs two independent simulated accounts in the same container:
   collector's daily whole-market pass (`MARKETDATA_WIDE_DAILY=true`, starts 00:10 UTC, ~15 min). Until at least
   `PAPER_VOTE_MIN_PAIRS` (150) pairs have the decision bar it waits; after `PAPER_VOTE_FORCE_HOUR` (06 UTC) it runs
   with entries halted so trailing-stop exits still happen.
-- Dashboard: `/` (V2) and `/?lane=vote`. Pause / Run tick / Close all act on both lanes.
+- Dashboard (Indonesian): `/` Strategi V2, `/vote` Strategi Vote (old `/?lane=vote` redirects), `/charts` daily candles with the vote signals (plus watched pairs from `PAPER_CHART_WATCH`, default `hart_idr`, charted but never traded), `/system` health, event log and settings. Pause / Run tick / Close all act on both lanes.
 - One-off dry decision: `docker compose exec paper ../../node_modules/.bin/tsx src/cli.ts vote-tick --dry --state=/data/vote-state.json`.
 
 ## Trusted HTTPS behind a shared public IP (in use: sslip.io + provider Domain forwarding)

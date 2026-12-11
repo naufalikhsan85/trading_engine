@@ -4,6 +4,7 @@ import { adxSeries, emaSeries, regimeSeries, smaSeries } from '@algo/strategy';
 import type { Bar } from '@algo/strategy';
 import type { MakerReport } from './maker/run.js';
 import type { PaperState, TickReport } from './state.js';
+import { badge, barDate, coin, esc, idr, num, price, spct, table, tone, wib, wibShort } from './ui.js';
 
 /** Data behind the extra dashboard panels. Everything here is small, written by the daemon, read by the dashboard. */
 export interface MarketRow {
@@ -174,53 +175,66 @@ export function readJson<T>(file: string): T | null {
 
 // ---------------------------------------------------------------- rendering
 
-const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
-const idr = (v: number): string => `${v < 0 ? '-' : ''}Rp${Math.abs(Math.round(v)).toLocaleString('id-ID')}`;
-const pc = (v: number | null, d = 1): string => (v === null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%`);
-const cls = (v: number | null): string => (v === null ? '' : v >= 0 ? 'up' : 'down');
-const num = (v: number | null, d = 0): string => (v === null ? '–' : v.toLocaleString('id-ID', { maximumFractionDigits: d }));
-const pill = (t: string, k: 'good' | 'bad' | 'warn' | 'neutral'): string => `<span class="pill ${k}">${esc(t)}</span>`;
-const mb = (b: number): string => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
+const mb = (b: number): string => (b >= 1e9 ? `${(b / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 2 })} GB` : `${(b / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} MB`);
+const REGIME: Record<string, string> = { BULL: 'naik', BEAR: 'turun', SIDEWAYS: 'mendatar' };
 
+/** V2's view of the market at the last decision: every pair it follows with the numbers it ranks on. */
 export function renderMarket(m: MarketSnapshot | null): string {
-  if (!m) return '<section class="card"><h2>Market &amp; universe</h2><p class="muted">No snapshot yet. It is written after the next daily decision.</p></section>';
+  if (!m) return '<section><h2>Keputusan terakhir</h2><p class="empty">Belum ada ringkasan pasar. Ringkasan dibuat setelah keputusan harian berikutnya.</p></section>';
   const b = m.btc;
-  const regime = b
-    ? `<div class="chips">${pill(`BTC regime ${b.regime ?? 'n/a'}`, b.regime === 'BULL' ? 'good' : 'warn')}${pill(b.macroOk ? 'macro guard ON (above SMA100)' : 'macro guard OFF (below SMA100)', b.macroOk ? 'good' : 'bad')}${pill(`ADX ${num(b.adx, 1)}`, 'neutral')}</div>
-       <p class="hint">BTC ${idr(b.close)} · SMA50 ${b.sma50 === null ? '–' : idr(b.sma50)} · SMA100 ${b.sma100 === null ? '–' : idr(b.sma100)}. The strategy only holds assets while the regime is BULL and BTC is above SMA100; otherwise everything stays in cash.</p>`
-    : '<p class="muted">BTC benchmark unavailable.</p>';
-  const label = { held: 'held', target: 'to buy', eligible: 'eligible', filtered: 'filtered out' } as const;
-  const kind = { held: 'good', target: 'good', eligible: 'neutral', filtered: 'neutral' } as const;
-  const rows = m.rows
-    .map(
-      (r) =>
-        `<tr><td>${esc(r.symbol.replace('_idr', '').toUpperCase())}</td><td class="n">${num(r.close, r.close < 10 ? 4 : 0)}</td><td class="n ${cls(r.chg1d)}">${pc(r.chg1d)}</td><td class="n ${cls(r.mom12)}">${pc(r.mom12)}</td><td class="n ${cls(r.rs)}">${pc(r.rs)}</td><td>${r.aboveEma ? '✓' : '–'}</td><td class="n">${r.liqRank || '–'}</td><td>${pill(label[r.status], kind[r.status])}</td></tr>`,
-    )
-    .join('');
-  return `<section class="card"><h2>Market &amp; universe <span class="tag">bar ${esc(m.asOf ?? '–')}</span></h2>${regime}
-<div class="scroll"><table><thead><tr><th>Pair</th><th class="n">Close (IDR)</th><th class="n">1d</th><th class="n">12d</th><th class="n">vs BTC</th><th>&gt;EMA50</th><th class="n">Liq rank</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
-<p class="hint">A pair is bought only if it is in the top 10 by liquidity, rising over 12 days, above its EMA50 and stronger than BTC; the top 3 by strength are chosen.</p></section>`;
+  const lede = b
+    ? `Penutupan ${barDate(m.asOf)}. BTC ${price(b.close)}, rata-rata 50 hari ${b.sma50 === null ? '–' : price(b.sma50)}, rata-rata 100 hari ${b.sma100 === null ? '–' : price(b.sma100)}. Tren BTC ${REGIME[b.regime ?? ''] ?? b.regime ?? '–'}${b.adx !== null ? ` (kekuatan tren ADX ${num(b.adx, 0)})` : ''}.`
+    : 'Data BTC belum tersedia.';
+  const label = { held: ['Dipegang', 'good'], target: ['Akan dibeli', 'good'], eligible: ['Memenuhi syarat', 'plain'], filtered: ['Tidak lolos', 'plain'] } as const;
+  const rows = m.rows.map((r) => [
+    esc(coin(r.symbol)),
+    price(r.close),
+    `<span class="${tone(r.chg1d)}">${spct(r.chg1d)}</span>`,
+    `<span class="${tone(r.mom12)}">${spct(r.mom12)}</span>`,
+    `<span class="${tone(r.rs)}">${spct(r.rs)}</span>`,
+    r.aboveEma ? 'Ya' : 'Tidak',
+    r.liqRank ? String(r.liqRank) : '–',
+    badge(label[r.status][0], label[r.status][1]),
+  ]);
+  const top = rows.slice(0, 10);
+  const rest = rows.slice(10);
+  const cols = [{ label: 'Koin' }, { label: 'Harga', num: true }, { label: '1 hari', num: true }, { label: '12 hari', num: true }, { label: 'Vs BTC', num: true }, { label: 'Di atas EMA50' }, { label: 'Peringkat likuiditas', num: true }, { label: 'Status' }];
+  return `<section><h2>Keputusan terakhir</h2><p class="lede">${esc(lede)}</p>
+${table(cols, top, 'Belum ada data.')}
+${rest.length ? `<details><summary>Tampilkan ${rest.length} koin lainnya</summary>${table(cols, rest)}</details>` : ''}
+<p class="note">Koin dibeli hanya bila tren BTC naik dan BTC di atas rata-rata 100 hari, koin termasuk 10 paling likuid, naik dalam 12 hari, di atas EMA50, dan lebih kuat dari BTC. Dari yang lolos, 3 terkuat dipilih.</p></section>`;
 }
 
+/**
+ * Pairs the collector follows live (a ticker in the last 6 hours) vs pairs it no longer follows, and which live
+ * ones are late. Hourly candles arrive with the collector's hourly pass, so a newest candle that OPENED up to ~3
+ * hours ago is normal; tickers are polled every few seconds.
+ */
+export function healthSplit(h: HealthSnapshot): { live: HealthSnapshot['pairs']; dropped: HealthSnapshot['pairs']; stale: HealthSnapshot['pairs'] } {
+  const live = h.pairs.filter((p) => p.tickerAgeSec !== null);
+  const dropped = h.pairs.filter((p) => p.tickerAgeSec === null);
+  const stale = live.filter((p) => p.candleAgeMin === null || p.candleAgeMin > 190 || (p.tickerAgeSec ?? 0) > 300);
+  return { live, dropped, stale };
+}
+
+/** Collector freshness per pair and database size (system page). */
 export function renderHealth(h: HealthSnapshot | null, hb: { at?: number } | null, now: number): string {
-  if (!h) return '<section class="card"><h2>Data health</h2><p class="muted">No health snapshot yet (written every 5 minutes).</p></section>';
-  const stale = h.pairs.filter((p) => p.candleAgeMin === null || p.candleAgeMin > 150);
-  const noTick = h.pairs.filter((p) => p.tickerAgeSec === null || p.tickerAgeSec > 300);
-  const overall = stale.length === 0 && noTick.length === 0 && h.perHour.tickers > 0 ? pill('collector healthy', 'good') : pill(`${stale.length + noTick.length} pair(s) need attention`, 'warn');
-  const rows = h.pairs
-    .map((p) => {
-      const bad = p.candleAgeMin === null || p.candleAgeMin > 150 || p.tickerAgeSec === null || p.tickerAgeSec > 300;
-      return `<tr><td>${esc(p.symbol.replace('_idr', '').toUpperCase())}</td><td class="n">${p.candleAgeMin === null ? '–' : `${p.candleAgeMin} min`}</td><td class="n">${p.tickerAgeSec === null ? '–' : `${p.tickerAgeSec}s`}</td><td>${bad ? pill('stale', 'warn') : pill('ok', 'good')}</td></tr>`;
-    })
-    .join('');
-  const tbl = h.tables.map((t) => `<li>${esc(t.name)}: ${mb(t.bytes)}</li>`).join('');
-  return `<section class="card"><h2>Data health ${overall}</h2>
-<dl class="kv"><dt>Rows in the last hour</dt><dd>${num(h.perHour.tickers)} tickers · ${num(h.perHour.trades)} trades · ${num(h.perHour.books)} book snapshots · ${num(h.perHour.candles)} candle writes</dd>
-<dt>Database size</dt><dd>${mb(h.dbBytes)}</dd><dt>Snapshot age</dt><dd>${Math.max(0, Math.round((now - h.at) / 60_000))} min ${hb?.at ? '' : '(daemon heartbeat missing)'}</dd></dl>
-<details><summary>Per pair freshness (${h.pairs.length})</summary><div class="scroll"><table><thead><tr><th>Pair</th><th class="n">Newest 1h candle</th><th class="n">Newest ticker</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></details>
-<details><summary>Largest tables</summary><ul class="hist">${tbl}</ul></details></section>`;
+  if (!h) return '<section><h2>Kesehatan data</h2><p class="empty">Belum ada pemeriksaan. Program memeriksa data setiap 5 menit.</p></section>';
+  const { live, dropped, stale } = healthSplit(h);
+  const ok = stale.length === 0 && h.perHour.tickers > 0;
+  const isStale = new Set(stale.map((p) => p.symbol));
+  const rows = [...live]
+    .sort((a, b) => Number(isStale.has(b.symbol)) - Number(isStale.has(a.symbol)) || a.symbol.localeCompare(b.symbol))
+    .map((p) => [esc(coin(p.symbol)), p.candleAgeMin === null ? '–' : `${p.candleAgeMin} menit`, p.tickerAgeSec === null ? '–' : `${p.tickerAgeSec} detik`, isStale.has(p.symbol) ? badge('Terlambat', 'warn') : badge('Baik', 'good')]);
+  return `<section><h2>Kesehatan data</h2>
+<p class="lede">${ok ? `Semua ${live.length} koin yang dipantau langsung mendapat data baru.` : `${stale.length} dari ${live.length} koin yang dipantau langsung datanya terlambat.`} Diperiksa ${Math.max(0, Math.round((now - h.at) / 60_000))} menit lalu${hb?.at ? '' : ' (program belum melapor)'}.${dropped.length ? ` Tidak dipantau langsung lagi: ${esc(dropped.map((p) => coin(p.symbol)).join(', '))}.` : ''}</p>
+<dl class="kv"><dt>Data masuk 1 jam terakhir</dt><dd>${num(h.perHour.tickers)} harga, ${num(h.perHour.trades)} transaksi, ${num(h.perHour.books)} buku order, ${num(h.perHour.candles)} candle</dd>
+<dt>Ukuran database</dt><dd>${mb(h.dbBytes)}</dd></dl>
+<details><summary>Kesegaran data per koin (${live.length})</summary>${table([{ label: 'Koin' }, { label: 'Candle 1 jam terbaru', num: true }, { label: 'Harga terbaru', num: true }, { label: 'Status' }], rows)}</details>
+<details><summary>Tabel terbesar</summary>${table([{ label: 'Tabel' }, { label: 'Ukuran', num: true }], h.tables.map((t) => [esc(t.name), mb(t.bytes)]))}</details></section>`;
 }
 
+/** Realized P&L, fees, daily equity and fills of one paper account. */
 export function renderHistory(st: PaperState, csvHref = '/export/fills.csv'): string {
   const { fills, feesIdr, realizedIdr } = buildFills(st);
   const decided = st.reports.filter((r) => !r.skipped);
@@ -229,59 +243,127 @@ export function renderHistory(st: PaperState, csvHref = '/export/fills.csv'): st
     const eq = Number(r.equityIdr);
     peak = Math.max(peak, eq);
     const prev = i > 0 ? Number((decided[i - 1] as TickReport).equityIdr) : eq;
-    return { asOf: r.asOf ?? '–', eq, chg: prev > 0 ? (eq - prev) / prev : 0, dd: peak > 0 ? (eq - peak) / peak : 0 };
+    return { asOf: r.asOf, eq, chg: prev > 0 ? (eq - prev) / prev : 0, dd: peak > 0 ? (eq - peak) / peak : 0 };
   });
   const fr = fills
     .slice(-30)
     .reverse()
-    .map((f) => `<tr><td class="n">${esc(new Date(f.at).toISOString().slice(0, 16).replace('T', ' '))}</td><td>${esc(f.symbol.replace('_idr', '').toUpperCase())}</td><td>${f.side === 'buy' ? pill('buy', 'neutral') : pill('sell', 'warn')}</td><td class="n">${num(f.qty, 4)}</td><td class="n">${num(f.price, f.price < 10 ? 4 : 0)}</td><td class="n">${idr(f.feeIdr)}</td><td class="n ${f.side === 'sell' ? cls(f.pnlIdr) : ''}">${f.side === 'sell' ? idr(f.pnlIdr) : '–'}</td></tr>`)
-    .join('');
+    .map((f) => [
+      esc(wib(f.at).replace(' WIB', '')),
+      esc(coin(f.symbol)),
+      f.side === 'buy' ? badge('Beli', 'plain') : badge('Jual', 'warn'),
+      num(f.qty, 8),
+      price(f.price),
+      idr(f.feeIdr),
+      f.side === 'sell' ? `<span class="${tone(f.pnlIdr)}">${idr(f.pnlIdr)}</span>` : '–',
+    ]);
   const dr = days
     .slice(-30)
     .reverse()
-    .map((d) => `<tr><td>${esc(d.asOf)}</td><td class="n">${idr(d.eq)}</td><td class="n ${cls(d.chg)}">${pc(d.chg, 2)}</td><td class="n ${cls(d.dd)}">${pc(d.dd, 2)}</td></tr>`)
-    .join('');
-  return `<section class="card"><h2>History &amp; P&amp;L</h2>
-<div class="tiles"><div class="tile"><div class="l">Realized P&amp;L</div><div class="v ${cls(realizedIdr)}">${idr(realizedIdr)}</div></div><div class="tile"><div class="l">Fees paid</div><div class="v">${idr(feesIdr)}</div></div><div class="tile"><div class="l">Fills</div><div class="v">${fills.length}</div></div></div>
-<details open><summary>Daily equity (last ${Math.min(30, days.length)})</summary><div class="scroll"><table><thead><tr><th>Bar</th><th class="n">Equity</th><th class="n">Day</th><th class="n">From peak</th></tr></thead><tbody>${dr || '<tr><td colspan="4" class="muted">No decisions yet.</td></tr>'}</tbody></table></div></details>
-<details><summary>Fills (last ${Math.min(30, fills.length)})</summary><div class="scroll"><table><thead><tr><th class="n">Time (UTC)</th><th>Pair</th><th>Side</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Fee</th><th class="n">Realized</th></tr></thead><tbody>${fr || '<tr><td colspan="7" class="muted">No fills yet.</td></tr>'}</tbody></table></div></details>
-<p class="hint"><a href="${esc(csvHref)}">Download all fills as CSV</a></p></section>`;
+    .map((d) => [esc(barDate(d.asOf)), idr(d.eq), `<span class="${tone(d.chg)}">${spct(d.chg, 2)}</span>`, `<span class="${tone(d.dd)}">${spct(d.dd, 2)}</span>`]);
+  return `<section><h2>Laba-rugi dan transaksi</h2>
+<dl class="kv"><dt>Laba-rugi terealisasi</dt><dd class="${tone(realizedIdr)}">${idr(realizedIdr)}</dd><dt>Biaya dibayar</dt><dd>${idr(feesIdr)}</dd><dt>Jumlah transaksi</dt><dd>${fills.length}</dd></dl>
+<details><summary>Transaksi terakhir (${Math.min(30, fills.length)})</summary>${table([{ label: 'Waktu (WIB)' }, { label: 'Koin' }, { label: 'Sisi' }, { label: 'Jumlah', num: true }, { label: 'Harga', num: true }, { label: 'Biaya', num: true }, { label: 'Laba-rugi', num: true }], fr, 'Belum ada transaksi.')}</details>
+<details><summary>Nilai akun per hari (${Math.min(30, days.length)})</summary>${table([{ label: 'Penutupan' }, { label: 'Nilai akun', num: true }, { label: 'Hari itu', num: true }, { label: 'Dari puncak', num: true }], dr, 'Belum ada keputusan.')}</details>
+<p class="note"><a href="${esc(csvHref)}" download>Unduh semua transaksi (CSV)</a></p></section>`;
 }
 
-export function renderLogSettings(events: string[], limits: { reserve: string; alloc: string }, fees: { buy: string; sell: string }): string {
-  const ev = events
+const SKIPS: Record<string, string> = {
+  ok: 'selesai',
+  no_benchmark_data: 'data BTC belum ada, dicoba lagi',
+  stale_bars: 'data harian belum terbaru',
+  already_ran_for_bar: 'sudah diputuskan',
+  wide_data_incomplete: 'menunggu data seluruh pasar',
+  partial_data_exits_only: 'data belum lengkap, hanya penjualan',
+  error: 'gagal',
+  starting: 'baru mulai',
+};
+const VERDICT_TXT: Record<string, string> = { insufficient_data: 'masih mengumpulkan data', negative: 'rugi setelah biaya', marginal: 'hampir impas', positive: 'untung setelah biaya' };
+
+/** One daemon event line in plain words (untrusted text is escaped by the caller). */
+export function describeEvent(o: Record<string, unknown>): string {
+  const r = String(o.result ?? '');
+  const bar = o.asOf ? ` (penutupan ${barDate(String(o.asOf))})` : '';
+  const err = o.error ? `: ${String(o.error).slice(0, 140)}` : '';
+  switch (o.event) {
+    case 'daemon_start':
+      return 'Program paper dimulai';
+    case 'tick':
+      return `Keputusan Strategi V2: ${SKIPS[r] ?? r}${bar}`;
+    case 'vote_tick':
+      return `Keputusan Strategi Vote: ${SKIPS[r] ?? r}${bar}`;
+    case 'tick_error':
+      return `Keputusan Strategi V2 gagal${err}`;
+    case 'vote_tick_error':
+      return `Keputusan Strategi Vote gagal${err}`;
+    case 'maker_lab':
+      return `Riset maker: ${VERDICT_TXT[String(o.verdict)] ?? String(o.verdict)}, ${num(Number(o.hours), 1)} jam data, ${num(Number(o.cycles))} siklus, hasil bersih ${idr(Number(o.netIdr))}`;
+    case 'control':
+      return `Operator menekan ${String(o.action)}`;
+    case 'flatten':
+      return 'Semua posisi Strategi V2 ditutup atas permintaan operator';
+    case 'flatten_vote':
+      return 'Semua posisi Strategi Vote ditutup atas permintaan operator';
+    case 'no_state':
+      return 'File akun belum ada';
+    default:
+      return `${String(o.event ?? 'kejadian')}${err}`;
+  }
+}
+
+/** Recent daemon events, newest first, in plain words. */
+export function renderLog(events: string[]): string {
+  const items = events
     .map((l) => {
       try {
         const o = JSON.parse(l) as Record<string, unknown>;
-        const { t, event, ...rest } = o;
-        return `<li><span class="muted">${esc(String(t ?? '').slice(5, 19).replace('T', ' '))}</span> <b>${esc(event ?? '')}</b> ${esc(JSON.stringify(rest).slice(0, 160))}</li>`;
+        const t = Date.parse(String(o.t ?? ''));
+        const bad = String(o.event ?? '').endsWith('_error') || o.result === 'error';
+        return `<li><time>${Number.isFinite(t) ? esc(wibShort(t)) : '–'}</time><span class="${bad ? 'down' : ''}">${esc(describeEvent(o))}</span></li>`;
       } catch {
-        return `<li>${esc(l.slice(0, 200))}</li>`;
+        return `<li><time>–</time><span>${esc(l.slice(0, 200))}</span></li>`;
       }
     })
     .reverse()
     .join('');
-  return `<section class="card"><h2>Log &amp; settings</h2>
-<dl class="kv"><dt>Mode</dt><dd>PAPER (no real orders, no exchange keys)</dd><dt>Strategy</dt><dd>Cross-sectional momentum rotation: top 3 of top-10 liquid, 12-day strength, EMA50, ATR(14)×2 stop, BTC regime + SMA100 guard, 12% drawdown breaker</dd><dt>Risk limits</dt><dd>IDR reserve ≥ ${esc(limits.reserve)}, crypto ≤ ${esc(limits.alloc)}</dd><dt>Fees assumed</dt><dd>buy ${esc(fees.buy)} · sell ${esc(fees.sell)} ${pill('unverified', 'warn')}</dd></dl>
-<details open><summary>Recent daemon events (${events.length})</summary><ul class="hist">${ev || '<li>No events recorded yet.</li>'}</ul></details></section>`;
+  return `<section><h2>Catatan kejadian</h2><p class="lede">Yang dilakukan program paper, terbaru di atas.</p><ul class="log">${items || '<li><time>–</time><span>Belum ada kejadian.</span></li>'}</ul></section>`;
+}
+
+/** What the system runs with: mode, strategies, limits and the (unverified) fee assumption. */
+export function renderSettings(limits: { reserve: string; alloc: string }, fees: { buy: string; sell: string }): string {
+  return `<section><h2>Pengaturan</h2><dl class="kv">
+<dt>Mode</dt><dd>Simulasi (paper). Tidak ada order sungguhan dan tidak ada kunci API bursa.</dd>
+<dt>Strategi V2</dt><dd>Rotasi momentum: 3 koin terkuat dari 10 paling likuid (kekuatan 12 hari, di atas EMA50), stop 2×ATR(14), hanya saat tren BTC naik dan BTC di atas rata-rata 100 hari, berhenti bila turun 12% dari puncak.</dd>
+<dt>Strategi Vote</dt><dd>Voting momentum: koin dari 10 paling likuid dengan minimal 3 dari 6 sinyal, hanya saat BTC di atas rata-rata 50 dan 200 hari; lewati funding/volume sepertiga teratas; risiko 0,3% per posisi; keluar 3×ATR di bawah penutupan tertinggi atau setelah 60 hari.</dd>
+<dt>Batas risiko</dt><dd>Cadangan rupiah minimal ${esc(limits.reserve)}, porsi kripto maksimal ${esc(limits.alloc)}.</dd>
+<dt>Biaya yang dipakai</dt><dd>Beli ${esc(fees.buy)}, jual ${esc(fees.sell)} ${badge('belum diverifikasi', 'warn')}</dd>
+</dl></section>`;
+}
+
+/** Kept for callers of the old combined panel. */
+export function renderLogSettings(events: string[], limits: { reserve: string; alloc: string }, fees: { buy: string; sell: string }): string {
+  return renderLog(events) + renderSettings(limits, fees);
 }
 
 const VERDICT = {
-  insufficient_data: ['collecting data', 'warn'],
-  negative: ['not profitable after fees', 'bad'],
-  marginal: ['marginal', 'warn'],
-  positive: ['profitable after fees', 'good'],
+  insufficient_data: ['Masih mengumpulkan data', 'warn'],
+  negative: ['Rugi setelah biaya', 'bad'],
+  marginal: ['Hampir impas', 'warn'],
+  positive: ['Untung setelah biaya', 'good'],
 } as const;
 
+/** Research only: what passive (maker) quoting would have earned on the recorded books. */
 export function renderMaker(r: MakerReport | null): string {
-  if (!r) return '<section class="card"><h2>Maker lab</h2><p class="muted">No study yet (the daemon runs it every 6 hours once book and trade data exists).</p></section>';
+  if (!r) return '<section><h2>Riset order maker</h2><p class="empty">Belum ada hasil. Program menjalankannya setiap 6 jam setelah ada data buku order.</p></section>';
   const [txt, k] = VERDICT[r.verdict];
   const rows = r.pairs
     .filter((p) => p.bidsPosted > 0 || p.cycles > 0)
-    .map((p) => `<tr><td>${esc(p.symbol.replace('_idr', '').toUpperCase())}</td><td class="n">${num(p.medianSpreadBps, 0)}</td><td class="n">${p.bidsPosted}</td><td class="n">${(p.bidFillRate * 100).toFixed(0)}%</td><td class="n">${p.cycles}</td><td class="n">${p.makerExits}/${p.stops}/${p.timeouts}</td><td class="n ${cls(p.netIdr)}">${idr(p.netIdr)}</td></tr>`)
-    .join('');
-  return `<section class="card"><h2>Maker lab ${pill(txt, k)}</h2>
-<p class="hint" style="margin-top:0">Replays recorded order books and trades as if resting limit orders had been placed at the best bid and sold at the best ask, with conservative queue fills. This is research only; nothing here trades.</p>
-<dl class="kv"><dt>Data covered</dt><dd>${num(r.coverageHours, 1)} hours of ${r.windowDays} requested days (a verdict needs ≥72 h and ≥30 closed cycles)</dd><dt>Closed cycles</dt><dd>${r.total.cycles} · net ${idr(r.total.netIdr)} (open inventory ${idr(r.total.openNetIdr)})</dd><dt>Estimate per day</dt><dd>${r.verdict === 'insufficient_data' ? 'not enough data yet' : idr(r.total.netPerDayIdr)}</dd><dt>Assumed round-trip fee</dt><dd>${r.assumptions.roundTripFeePct}% ${pill('unverified', 'warn')} · size ${idr(r.assumptions.notionalIdr)} · quote only when spread ≥ ${r.assumptions.minSpreadBps} bps</dd></dl>
-<details><summary>Per pair</summary><div class="scroll"><table><thead><tr><th>Pair</th><th class="n">Spread bps</th><th class="n">Bids</th><th class="n">Fill</th><th class="n">Cycles</th><th class="n">Exit m/s/t</th><th class="n">Net</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="muted">No quotes were placed yet.</td></tr>'}</tbody></table></div></details></section>`;
+    .map((p) => [esc(coin(p.symbol)), num(p.medianSpreadBps, 0), String(p.bidsPosted), `${(p.bidFillRate * 100).toFixed(0)}%`, String(p.cycles), `${p.makerExits}/${p.stops}/${p.timeouts}`, `<span class="${tone(p.netIdr)}">${idr(p.netIdr)}</span>`]);
+  return `<section><h2>Riset order maker ${badge(txt, k)}</h2>
+<p class="lede">Simulasi ulang: seolah-olah memasang order beli di harga bid terbaik dan menjual di ask terbaik pada buku order yang terekam. Hanya riset, tidak ada yang diperdagangkan.</p>
+<dl class="kv"><dt>Data terkumpul</dt><dd>${num(r.coverageHours, 1)} jam dari ${r.windowDays} hari yang diminta (hasil baru bisa dinilai setelah minimal 72 jam dan 30 siklus)</dd>
+<dt>Siklus selesai</dt><dd>${r.total.cycles}, hasil bersih <span class="${tone(r.total.netIdr)}">${idr(r.total.netIdr)}</span> (stok terbuka ${idr(r.total.openNetIdr)})</dd>
+<dt>Perkiraan per hari</dt><dd>${r.verdict === 'insufficient_data' ? 'data belum cukup' : idr(r.total.netPerDayIdr)}</dd>
+<dt>Asumsi</dt><dd>biaya bolak-balik ${String(r.assumptions.roundTripFeePct).replace('.', ',')}% ${badge('belum diverifikasi', 'warn')}, ukuran ${idr(r.assumptions.notionalIdr)}, hanya saat spread minimal ${r.assumptions.minSpreadBps} bps</dd></dl>
+<details><summary>Per koin</summary>${table([{ label: 'Koin' }, { label: 'Spread (bps)', num: true }, { label: 'Order beli', num: true }, { label: 'Terisi', num: true }, { label: 'Siklus', num: true }, { label: 'Keluar maker/stop/waktu', num: true }, { label: 'Hasil bersih', num: true }], rows, 'Belum ada order yang dipasang.')}</details></section>`;
 }

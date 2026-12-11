@@ -50,8 +50,8 @@ describe('server', () => {
     const ok = await fetch(`${base}/`, { headers: A });
     expect(ok.status).toBe(200);
     const html = await ok.text();
-    expect(html).toContain('Indodax Paper Monitor');
-    expect(html).toContain('Control');
+    expect(html).toContain('Paper trading Indodax');
+    expect(html).toContain('Kontrol akun simulasi');
     const nonce = /nonce="([^"]+)"/.exec(html)?.[1];
     expect(nonce).toBeTruthy();
     expect(ok.headers.get('content-security-policy')).toContain(`'nonce-${nonce}'`);
@@ -59,6 +59,12 @@ describe('server', () => {
     expect((await fetch(`${base}/healthz`)).status).toBe(200);
     expect((await fetch(`${base}/paper-state.json`, { headers: A })).status).toBe(404);
     expect((await fetch(`${base}/fragment`, { headers: A })).status).toBe(200);
+    const sys = await fetch(`${base}/system`, { headers: A });
+    expect(sys.status).toBe(200);
+    expect(await sys.text()).toContain('aria-current="page">Sistem');
+    expect(await (await fetch(`${base}/fragment?page=system`, { headers: A })).text()).toContain('Catatan kejadian');
+    expect((await fetch(`${base}/system`)).status).toBe(401);
+    expect((await fetch(`${base}/nope`, { headers: A })).status).toBe(404);
   });
 
   it('control: needs auth + CSRF header; pause/resume/tick/flatten are written; unknown actions rejected', async () => {
@@ -116,9 +122,10 @@ describe('extra panels and export', () => {
     expect(r.status).toBe(200);
     expect(await r.text()).toContain('x_idr,buy,1,5,0.10');
     const page = await (await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass') } })).text();
-    expect(page).toContain('History');
-    expect(page).toContain('Maker lab');
-    expect(page).toContain('Data health');
+    expect(page).toContain('Laba-rugi dan transaksi');
+    const sys = await (await fetch(`${base}/system`, { headers: { Authorization: hdr('ops', 's3cret-pass') } })).text();
+    expect(sys).toContain('Riset order maker');
+    expect(sys).toContain('Kesehatan data');
   });
 });
 
@@ -133,26 +140,32 @@ describe('second lane', () => {
   const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   const A = { Authorization: hdr('ops', 's3cret-pass') };
   afterAll(() => srv.close());
-  it('?lane=vote serves the vote account (page, fragment, CSV); anything else falls back to V2', async () => {
+  it('/vote serves the vote account (page, fragment, CSV); the old ?lane=vote link redirects; anything else falls back to V2', async () => {
     expect(await (await fetch(`${base}/export/fills.csv?lane=vote`, { headers: A })).text()).toContain('voteonly_idr');
     expect(await (await fetch(`${base}/export/fills.csv`, { headers: A })).text()).toContain('v2only_idr');
     expect(await (await fetch(`${base}/export/fills.csv?lane=../../etc`, { headers: A })).text()).toContain('v2only_idr');
-    const page = await (await fetch(`${base}/?lane=vote`, { headers: A })).text();
-    expect(page).toContain('Momentum vote');
-    expect(page).toContain("fetch('/fragment'+location.search");
-    expect((await fetch(`${base}/fragment?lane=vote`, { headers: A })).status).toBe(200);
+    const old = await fetch(`${base}/?lane=vote`, { headers: A, redirect: 'manual' });
+    expect(old.status).toBe(302);
+    expect(old.headers.get('location')).toBe('/vote');
+    const page = await (await fetch(`${base}/vote`, { headers: A })).text();
+    expect(page).toContain('aria-current="page">Strategi Vote');
+    expect(page).toContain('data-page="vote"');
+    expect(page).toContain("'/fragment?page='");
+    expect(await (await fetch(`${base}/fragment?page=vote`, { headers: A })).text()).toContain('VOTEONLY');
+    expect(await (await fetch(`${base}/fragment?page=v2`, { headers: A })).text()).toContain('V2ONLY');
   });
   it('/charts: behind auth, script-free CSP, placeholder until the daemon wrote the data, then one chart per pair', async () => {
     expect((await fetch(`${base}/charts`)).status).toBe(401);
     const r0 = await fetch(`${base}/charts`, { headers: A });
     expect(r0.status).toBe(200);
     expect(r0.headers.get('content-security-policy')).not.toContain('script-src');
-    expect(await r0.text()).toContain('No chart data yet');
+    expect(await r0.text()).toContain('Grafik belum tersedia');
     const t = Date.UTC(2026, 11, 1);
     const pair = (symbol: string, role: string) => ({ symbol, role, t: [t, t + 86_400_000], o: [10, 11], h: [12, 12], l: [9, 10], c: [11, 11.5], votes: [2, 3], lines: {}, trail: null });
     fs.writeFileSync(path.join(dir, 'vote-charts.json'), JSON.stringify({ version: 1, builtAt: t, asOf: t + 86_400_000, regime: [], pairs: [pair('btc_idr', 'benchmark'), pair('voteonly_idr', 'universe')] }));
     const html = await (await fetch(`${base}/charts`, { headers: A })).text();
     expect(html.match(/<svg class="cs"/g)).toHaveLength(2);
-    expect(html).toContain('VOTEONLY/IDR');
+    expect(html).toContain('VOTEONLY');
+    expect(html).toContain('aria-current="page">Grafik');
   });
 });
