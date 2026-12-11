@@ -84,7 +84,7 @@ describe('renderDashboard', () => {
       ack: { handledTick: null, handledFlatten: null, last: null },
       heartbeat: null, disk: null, nonce: 'n',
     }, 'vote');
-    expect(html).toContain('aria-current="page">Strategi Vote');
+    expect(html).toContain('aria-current="page"><span class="lw">Strategi </span>Vote');
     expect(html).toContain('data-page="vote"');
     expect(html).toContain('BTC di atas rata-rata 200 hari');
     expect(html).toContain('Funding terlalu ramai');

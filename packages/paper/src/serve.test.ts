@@ -148,7 +148,7 @@ describe('second lane', () => {
     expect(old.status).toBe(302);
     expect(old.headers.get('location')).toBe('/vote');
     const page = await (await fetch(`${base}/vote`, { headers: A })).text();
-    expect(page).toContain('aria-current="page">Strategi Vote');
+    expect(page).toContain('aria-current="page"><span class="lw">Strategi </span>Vote');
     expect(page).toContain('data-page="vote"');
     expect(page).toContain("'/fragment?page='");
     expect(await (await fetch(`${base}/fragment?page=vote`, { headers: A })).text()).toContain('VOTEONLY');
