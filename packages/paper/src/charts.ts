@@ -290,6 +290,8 @@ const CHART_CSS = `
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0;list-style:none;font-size:13px;color:var(--muted)}
 .legend i{display:inline-block;width:18px;height:10px;margin-right:6px;vertical-align:middle;border-radius:2px}
 .jump{display:flex;flex-wrap:wrap;gap:6px}.jump a{font:500 13px var(--mono);padding:3px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none}
+/* phones: keep labels readable by giving the chart a minimum width; RTL scroll container opens at the newest candles */
+@media(max-width:700px){.cwrap{overflow-x:auto;direction:rtl}.cwrap .cs{min-width:760px;direction:ltr}}
 .ch h3{margin:0;font-size:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ch p{margin:4px 0 10px;color:var(--muted);font-size:13px}
 `;
 
@@ -307,7 +309,7 @@ export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, no
       .map(({ p, s }) => `<tr><td><a href="#${esc(p.symbol)}">${esc(pairName(p.symbol))}</a>${p.role === 'benchmark' ? ' <span class="muted">(regime)</span>' : ''}</td><td>${pill(s.label, s.kind)}</td><td class="n">${p.votes[p.votes.length - 1] ?? 0}/6</td><td class="n">${esc(full(p.c[p.c.length - 1] ?? 0))}</td><td>${esc(s.detail)}</td></tr>`)
       .join('');
     const charts = st2
-      .map(({ p, s }) => `<section class="card ch" id="${esc(p.symbol)}"><h3>${esc(pairName(p.symbol))} ${pill(s.label, s.kind)}</h3><p>${esc(s.detail)}</p>${svgCandles(p, c.regime, fills)}</section>`)
+      .map(({ p, s }) => `<section class="card ch" id="${esc(p.symbol)}"><h3>${esc(pairName(p.symbol))} ${pill(s.label, s.kind)}</h3><p>${esc(s.detail)}</p><div class="cwrap">${svgCandles(p, c.regime, fills)}</div></section>`)
       .join('');
     body = `<section class="card"><h2>How to read</h2><ul class="legend">
 <li><i style="background:color-mix(in srgb,var(--good) 25%,transparent)"></i>green background: BTC above its 50- and 200-day averages, buys allowed</li>
