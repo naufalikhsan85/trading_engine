@@ -1,3 +1,4 @@
+import { price } from './ui.js';
 import { describe, expect, it } from 'vitest';
 import { decideVote, type VoteBar } from '@algo/strategy';
 import { buildVoteCharts, fmtPrice, pairStatus, renderChartsPage, svgCandles } from './charts.js';
@@ -112,6 +113,19 @@ describe('rendering', () => {
     expect(svg).toContain('<title>Beli 10 pada Rp355,');
     expect(svg).toMatch(/aria-label="Candle harian AAA, 120 hari sampai/);
     expect(svg).toContain('class="reg"');
+  });
+
+  it('one stray print does not flatten the chart: the scale follows the bodies, the wick is clipped, no negative prices', () => {
+    const q = { ...c.pairs[1]!, lines: {}, trail: null };
+    const h = [...q.h];
+    h[60] = h[60]! * 400;
+    const svg = svgCandles({ ...q, h }, c.regime, []);
+    const mult: Record<string, number> = { rb: 1e3, jt: 1e6, M: 1e9 };
+    const labels = [...svg.matchAll(/<text class="ax" x="[\d.]+" y="[\d.]+">(-?[\d.,]+)(?: (rb|jt|M))?<\/text>/g)].map((m) => Number(m[1]!.replace(/\./g, '').replace(',', '.')) * (m[2] ? mult[m[2]]! : 1));
+    expect(labels).toHaveLength(5);
+    expect(Math.min(...labels)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...labels)).toBeLessThan(Math.max(...q.c) * 1.6);
+    expect(svg).toContain(price(h[60]!)); // the tooltip keeps the real high
   });
 
   it('page: summary table, one chart per pair, spot-only wording, no script', () => {

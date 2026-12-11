@@ -73,7 +73,7 @@ export function shell(o: { title: string; page: Page; body: string; nav?: boolea
   const nav =
     o.nav === false
       ? ''
-      : `<nav class="tabs" aria-label="Halaman">${PAGES.map((p) => `<a href="${p.href}"${p.id === o.page ? ' aria-current="page"' : ''}>${esc(p.label)}</a>`).join('')}</nav>`;
+      : `<nav class="tabs" aria-label="Halaman">${PAGES.map((p) => `<a href="${p.href}"${p.id === o.page ? ' aria-current="page"' : ''}>${esc(p.label).replace(/^Strategi /, '<span class="lw">Strategi </span>')}</a>`).join('')}</nav>`;
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -154,7 +154,7 @@ details{margin-top:12px}summary{cursor:pointer;color:var(--accent);font-weight:5
 dialog{border:1px solid var(--rule);border-radius:12px;background:var(--sheet);color:var(--ink);padding:20px;max-width:400px}dialog::backdrop{background:rgba(10,14,20,.5)}
 footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--rule);color:var(--pencil);font-size:13px;max-width:80ch}
 @media (max-width:680px){
-.wrap{padding:0 14px 40px}.brand{padding-bottom:4px}.tabs{width:100%}
+.wrap{padding:0 14px 40px}.brand{padding-bottom:4px}.tabs{width:100%;justify-content:space-between;gap:0}.tabs a{padding:0 4px;font-size:15px}
 .state{font-size:26px}.why{font-size:16px}
 .facts{grid-template-columns:1fr 1fr}.facts>div:nth-child(3){border-left:0;padding-left:0}.facts>div:nth-child(n+3){border-top:1px solid var(--rule)}
 table.t thead{display:none}table.t,table.t tbody,table.t tr,table.t td{display:block}
@@ -164,5 +164,6 @@ table.t td::before{content:attr(data-label);color:var(--pencil);font-size:13px;f
 table.t td.lead{font-size:16px;text-align:left;padding-bottom:4px}table.t td.lead::before{content:none}
 .log li{grid-template-columns:1fr;gap:0}
 }
+@media (max-width:380px){.tabs .lw{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;

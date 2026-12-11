@@ -195,19 +195,25 @@ export function svgCandles(p: ChartSeries, regime: VoteCharts['regime'], fills: 
   const step = (W - PL - PR) / n;
   const bw = Math.max(1, Math.min(9, step * 0.64));
   const X = (i: number): number => PL + step * (i + 0.5);
-  const vals: number[] = [...p.h, ...p.l];
-  for (const k of Object.keys(p.lines)) for (const v of p.lines[k]!) if (v !== null) vals.push(v);
-  for (const v of p.trail ?? []) if (v !== null) vals.push(v);
-  let lo = Math.min(...vals);
-  let hi = Math.max(...vals);
+  // Scale on candle bodies and lines; wicks may widen it by at most 35% of that range, so one stray print
+  // (an IDR pair trading once at 100x its price) does not flatten the chart. Clipped wicks end at the edge;
+  // the tooltip keeps the real high and low.
+  const core: number[] = [...p.o, ...p.c];
+  for (const k of Object.keys(p.lines)) for (const v of p.lines[k]!) if (v !== null) core.push(v);
+  for (const v of p.trail ?? []) if (v !== null) core.push(v);
+  let lo = Math.min(...core);
+  let hi = Math.max(...core);
+  const span0 = hi > lo ? hi - lo : Math.abs(hi) * 0.02 + 1e-9;
+  lo = Math.min(lo, Math.max(Math.min(...p.l), lo - span0 * 0.35));
+  hi = Math.max(hi, Math.min(Math.max(...p.h), hi + span0 * 0.35));
   if (!(hi > lo)) {
     hi = lo * 1.01 + 1e-9;
     lo = lo * 0.99;
   }
   const pad = (hi - lo) * 0.06;
-  lo -= pad;
+  lo = Math.max(lo - pad, lo >= 0 ? 0 : -Infinity);
   hi += pad;
-  const Y = (v: number): number => PT + PH - ((v - lo) / (hi - lo)) * PH;
+  const Y = (v: number): number => Math.min(PT + PH, Math.max(PT, PT + PH - ((v - lo) / (hi - lo)) * PH));
   const f1 = (v: number): string => v.toFixed(1);
   const out: string[] = [];
   // regime shading (benchmark timeline mapped by bar time)
