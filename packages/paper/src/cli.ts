@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import { perpSymbolFor } from '@algo/contracts';
 import { createPgReader, dayNumber } from '@algo/strategy';
 import type { Bar, VoteBar } from '@algo/strategy';
+import { IndodaxPrivateClient } from '@algo/executor';
 import type { OrderBook } from '@algo/executor';
 import { defaultConfig, LEGACY_FEES, voteConfig } from './config.js';
 import { runFlatten, runTick } from './loop.js';
@@ -15,13 +16,17 @@ import { buildHealth, buildMarket } from './panels.js';
 import { buildVoteCharts } from './charts.js';
 import type { MakerReport } from './maker/run.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
+import type { TickReport } from './state.js';
+import { LIVE_FILE, liveCredsFromEnv, pricesFromDb, recordShadow, shadowLanesFromEnv, shadowOrders, syncAccount, writeSnapshot } from './live.js';
+import type { Lane, LiveSnapshot } from './live.js';
 
 /**
  * Usage:
  *   paper init --capital=10000000 [--state=paper-state.json]
  *   paper tick [--dry]            one daily decision (idempotent per bar); --dry does not save state
  *   paper report                  last tick + equity history
- * PAPER ONLY: reads market data (DB + public Indodax depth), places no real orders, holds no keys.
+ * PAPER ONLY: reads market data (DB + public Indodax depth) and places no real orders. With INDODAX_API_KEY/SECRET
+ * set, the daemon also READS the real account (live shadow mode, see live.ts); the client cannot send orders.
  */
 const [cmd = 'help', ...rest] = process.argv.slice(2);
 const flag = (k: string): string | undefined => rest.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
@@ -98,6 +103,11 @@ async function loadMarket(now: number) {
   }
 }
 
+/** Exchange rules of the pairs a tick submitted orders for (for the live shadow log). */
+function rulesFor(report: TickReport, markets: ReadonlyMap<string, { stepSize: string; minNotional: string }>): Map<string, { stepSize: string; minNotional: string }> {
+  return new Map(report.actions.filter((a) => markets.has(a.symbol)).map((a) => [a.symbol, markets.get(a.symbol)!]));
+}
+
 async function tickOnce(file: string, dry: boolean, paused = false) {
   const now = Date.now();
   const { bars, liquidity, markets } = await loadMarket(now);
@@ -110,7 +120,7 @@ async function tickOnce(file: string, dry: boolean, paused = false) {
   const report = await runTick(rt, cfg, { now, bars, liquidity, fetchBook, paused });
   if (!dry) saveState(file, snapshot(rt));
   const newest = Math.max(...[...bars.values()].map((b) => (b[b.length - 1] as Bar).time));
-  return Object.assign(report, { _universe: bars.size, _newestBar: new Date(newest).toISOString().slice(0, 10), _market: buildMarket(bars, liquidity, report, 'btc_idr', now) });
+  return Object.assign(report, { _universe: bars.size, _newestBar: new Date(newest).toISOString().slice(0, 10), _market: buildMarket(bars, liquidity, report, 'btc_idr', now), _rules: rulesFor(report, markets) });
 }
 
 /**
@@ -219,7 +229,7 @@ async function tickVote(file: string, dry: boolean, paused = false) {
   const after = snapshot(rt);
   if (!dry) saveState(file, after);
   // Chart data for the dashboard (candles, votes, regime, trailing stops), from the bars already in memory.
-  return Object.assign(report, { _charts: buildVoteCharts(new Map([...m.bars, ...m.watch]), after, now, 120, 'btc_idr', CHART_WATCH) });
+  return Object.assign(report, { _charts: buildVoteCharts(new Map([...m.bars, ...m.watch]), after, now, 120, 'btc_idr', CHART_WATCH), _rules: rulesFor(report, m.markets) });
 }
 
 /** Operator "close everything" for the paper account (see runFlatten). */
@@ -318,8 +328,54 @@ async function daemon(): Promise<void> {
   let nextHealth = 0;
   let last: Record<string, unknown> = { result: 'starting' };
   let extra: Record<string, unknown> = {};
+  // ---- live shadow mode (read-only): only when both key and secret are configured
+  const creds = liveCredsFromEnv(process.env);
+  const liveClient = creds ? new IndodaxPrivateClient(creds) : null;
+  const shadowLanes = shadowLanesFromEnv(process.env);
+  let liveSnap: LiveSnapshot | null = null;
+  try {
+    liveSnap = JSON.parse(fs.readFileSync(`${dir}/${LIVE_FILE}`, 'utf8')) as LiveSnapshot;
+  } catch {
+    liveSnap = null;
+  }
+  if (!liveClient && liveSnap) {
+    // Key removed: drop the old snapshot so the dashboard does not show stale balances as current.
+    fs.rmSync(`${dir}/${LIVE_FILE}`, { force: true });
+    liveSnap = null;
+  }
+  let nextLive = 0;
+  const liveSync = async (): Promise<void> => {
+    if (!liveClient) return;
+    const url = dbUrl();
+    const wasOk = liveSnap?.ok;
+    liveSnap = await syncAccount(liveClient, (a) => (url ? pricesFromDb(url, a, Date.now()) : Promise.resolve(new Map())), Date.now, liveSnap, shadowLanes);
+    writeSnapshot(dir, liveSnap);
+    if (!liveSnap.ok || wasOk !== true) log({ event: 'live_sync', ok: liveSnap.ok, error: liveSnap.error?.code ?? null, equityIdr: liveSnap.equityIdr, openOrders: liveSnap.openOrders.length });
+  };
+  const shadow = async (lane: Lane, r: TickReport & { _rules?: Map<string, { stepSize: string; minNotional: string }> }): Promise<void> => {
+    if (!liveClient || !shadowLanes.includes(lane) || !r.actions.some((a) => a.action === 'buy' || a.action === 'sell')) return;
+    try {
+      await liveSync();
+      const orders = shadowOrders(r, lane, r._rules ?? new Map(), liveSnap, Date.now(), LEGACY_FEES.buy);
+      liveSnap = recordShadow(dir, liveSnap!, orders);
+      writeSnapshot(dir, liveSnap);
+      log({ event: 'shadow_orders', lane, orders: orders.map((o) => `${o.side} ${o.symbol} ${o.realQty} @ ${o.limitPrice}: ${o.verdict}`) });
+    } catch (e) {
+      log({ event: 'shadow_error', lane, error: String((e as Error).message).slice(0, 200) });
+    }
+  };
   const beat = (): void =>
-    fs.writeFileSync(`${dir}/heartbeat.json`, JSON.stringify({ at: Date.now(), ...last, ...extra, lastAsOf: loadState(file)?.lastAsOf ?? null, vote: { ...lastVote, lastAsOf: loadState(voteFile)?.lastAsOf ?? null } }));
+    fs.writeFileSync(
+      `${dir}/heartbeat.json`,
+      JSON.stringify({
+        at: Date.now(),
+        ...last,
+        ...extra,
+        lastAsOf: loadState(file)?.lastAsOf ?? null,
+        vote: { ...lastVote, lastAsOf: loadState(voteFile)?.lastAsOf ?? null },
+        live: liveClient ? { mode: 'shadow', ok: liveSnap?.ok ?? null, at: liveSnap?.at ?? null, error: liveSnap?.error?.code ?? null } : { mode: 'off' },
+      }),
+    );
   const publish = (): void => {
     const after = loadState(file);
     if (after) fs.writeFileSync(`${dir}/index.html`, renderDashboard(after, Date.now()));
@@ -342,6 +398,7 @@ async function daemon(): Promise<void> {
       last = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length, paused };
       extra = { universe: r._universe, newestBar: r._newestBar };
       log({ event: 'tick', reason, ...last });
+      await shadow('v2', r);
       nextTry = r.skipped ? Date.now() + 30 * 60_000 : 0;
     } catch (e) {
       last = { result: 'error', error: String((e as Error).message).slice(0, 300) };
@@ -357,6 +414,7 @@ async function daemon(): Promise<void> {
       if ('positions' in r) {
         lastVote = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length, paused, coverage: r.vote?.coverage };
         nextVoteTry = r.skipped ? Date.now() + 30 * 60_000 : 0;
+        await shadow('vote', r);
       } else {
         lastVote = { result: r.skipped, coverage: r.coverage };
         nextVoteTry = Date.now() + 30 * 60_000;
@@ -368,7 +426,7 @@ async function daemon(): Promise<void> {
       nextVoteTry = Date.now() + 30 * 60_000;
     }
   };
-  log({ event: 'daemon_start', file, voteFile, ctl, mode: 'PAPER' });
+  log({ event: 'daemon_start', file, voteFile, ctl, mode: 'PAPER', live: liveClient ? `shadow (${shadowLanes.join(',')})` : 'off' });
   for (;;) {
     const now = Date.now();
     const st = loadState(file);
@@ -442,6 +500,14 @@ async function daemon(): Promise<void> {
         }
       }
     }
+    if (liveClient && Date.now() >= nextLive) {
+      nextLive = Date.now() + 5 * 60_000;
+      try {
+        await liveSync();
+      } catch (e) {
+        log({ event: 'live_sync_error', error: String((e as Error).message).slice(0, 200) });
+      }
+    }
     if (Date.now() >= nextLab) {
       nextLab = Date.now() + 6 * 3_600_000;
       await runLab(dir);
@@ -500,8 +566,24 @@ if (cmd === 'init') {
   console.log(`TOTAL cycles ${rep.total.cycles} net ${rep.total.netIdr} IDR (+open ${rep.total.openNetIdr}) ~${rep.total.netPerDayIdr} IDR/day  verdict: ${rep.verdict}`);
   const out = flag('out');
   if (out) fs.writeFileSync(out, JSON.stringify(rep));
+} else if (cmd === 'live-check') {
+  // One read of the real account (shadow mode): balances, open orders, clock drift. Never prints secrets.
+  const creds = liveCredsFromEnv(process.env);
+  if (!creds) throw new Error('INDODAX_API_KEY and INDODAX_API_SECRET are not set');
+  const url = dbUrl();
+  const snap = await syncAccount(new IndodaxPrivateClient(creds), (a) => (url ? pricesFromDb(url, a, Date.now()) : Promise.resolve(new Map())), Date.now, null, shadowLanesFromEnv(process.env));
+  if (!snap.ok) {
+    console.log(`NOT CONNECTED: ${snap.error?.code}: ${snap.error?.message}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`connected (read-only). clock drift ${snap.clockDriftMs} ms`);
+    console.log(`IDR free ${snap.idr?.free} hold ${snap.idr?.hold}; coins ${snap.assets.length}${snap.unpriced.length ? ` (no IDR price: ${snap.unpriced.join(', ')})` : ''}; equity ~${snap.equityIdr} IDR`);
+    for (const a of snap.assets) console.log(`  ${a.asset.padEnd(10)} free ${a.free} hold ${a.hold} value ${a.valueIdr ?? '?'} IDR`);
+    console.log(`open orders: ${snap.openOrders.length}`);
+    for (const o of snap.openOrders) console.log(`  ${o.pair} ${o.side} ${o.remain}/${o.amount} ${o.unit} @ ${o.price} (${o.clientOrderId ?? 'no client id'})`);
+  }
 } else if (cmd === 'daemon') {
   await daemon();
 } else {
-  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report | dashboard --out=file.html | serve (live dashboard, needs DASH_USER + DASH_PASS_SHA256) | maker-sim [--days=7] (replay passive-order study on recorded book/trades) | vote-tick [--dry] [--paused] [--state=vote-state.json] (momentum-vote lane) | daemon (container: V2 at 00:05 UTC, vote lane from 00:45 UTC)   (flags: --state=file --env=file --db-host=ip)');
+  console.log('usage: paper init --capital=<IDR> | tick [--dry] | report | dashboard --out=file.html | serve (live dashboard, needs DASH_USER + DASH_PASS_SHA256) | maker-sim [--days=7] (replay passive-order study on recorded book/trades) | vote-tick [--dry] [--paused] [--state=vote-state.json] (momentum-vote lane) | live-check (read the real Indodax account once; needs INDODAX_API_KEY/SECRET; read-only) | daemon (container: V2 at 00:05 UTC, vote lane from 00:45 UTC)   (flags: --state=file --env=file --db-host=ip)');
 }

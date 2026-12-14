@@ -1,7 +1,9 @@
 import { LANES, SKIP, withLive, type LiveInfo } from './dashboard.js';
 import { healthSplit, renderHealth, renderLog, renderMaker, renderSettings } from './panels.js';
+import type { LiveSnapshot, ShadowOrder } from './live.js';
 import type { PaperState } from './state.js';
-import { ago, barDate, esc, pct, shell } from './ui.js';
+import { ago, badge, barDate, coin, esc, idr, num, pct, price, shell, table, wibShort } from './ui.js';
+import type { Tone } from './ui.js';
 
 const DAY = 86_400_000;
 
@@ -35,9 +37,86 @@ export function systemProblems(now: number, live: LiveInfo, v2: PaperState | nul
     if (lv.length === 0) out.push({ level: 'bad', text: 'Tidak ada koin yang mendapat harga baru dalam 6 jam terakhir.' });
     else if (stale.length > 0) out.push({ level: 'warn', text: `Data ${stale.length} koin yang dipantau langsung terlambat.` });
   }
+  const acct = live.extras?.account ?? null;
+  if (live.heartbeat?.live?.mode === 'shadow' && acct) {
+    if (!acct.ok) out.push({ level: 'bad', text: `Akun Indodax asli tidak terbaca: ${liveError(acct.error?.code ?? '', acct.error?.message ?? '')}.` });
+    else if (now - acct.at > 15 * 60_000) out.push({ level: 'warn', text: `Akun Indodax asli terakhir terbaca ${ago(now - acct.at)}.` });
+    if (acct.clockDriftMs !== null && Math.abs(acct.clockDriftMs) > 2_000) out.push({ level: 'warn', text: `Jam server selisih ${num(Math.abs(acct.clockDriftMs) / 1000, 1)} detik dengan jam bursa; permintaan bisa ditolak.` });
+  }
   const d = live.disk;
   if (d && 1 - d.freeBytes / d.totalBytes > 0.8) out.push({ level: 'bad', text: `Disk hampir penuh: ${pct(1 - d.freeBytes / d.totalBytes, 0)} terpakai.` });
   return out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'bad' ? -1 : 1));
+}
+
+/** Exchange error codes in plain words (the raw message is kept for anything unknown). */
+export function liveError(code: string, message: string): string {
+  if (code === 'invalid_credentials') return 'kunci API ditolak bursa (salah, dihapus, atau izinnya kurang)';
+  if (code === 'http_403') return 'akses diblokir bursa (HTTP 403)';
+  if (code === 'too_many_requests' || code === 'http_429') return 'terlalu banyak permintaan, bursa membatasi sementara';
+  if (code === 'network') return 'tidak bisa menghubungi bursa (jaringan)';
+  return `${code}${message ? `: ${message.slice(0, 120)}` : ''}`;
+}
+
+const VERDICT: Record<ShadowOrder['verdict'], [string, Tone]> = {
+  would_send: ['Akan dikirim', 'good'],
+  below_minimum: ['Di bawah minimum bursa', 'warn'],
+  insufficient_idr: ['Saldo IDR kurang', 'bad'],
+  insufficient_coin: ['Koin tidak ada di akun', 'warn'],
+  no_account_data: ['Akun tidak terbaca', 'bad'],
+  no_market_rules: ['Aturan pasar tidak diketahui', 'bad'],
+};
+const LANE_NAME = { v2: 'V2', vote: 'Vote' } as const;
+
+/** The real Indodax account, read-only, plus the orders the live venue would have sent (shadow mode). */
+export function renderAccount(a: LiveSnapshot | null, mode: 'shadow' | 'off', now: number): string {
+  const head = '<h2>Akun Indodax asli</h2>';
+  if (mode !== 'shadow' || !a) {
+    return `<section>${head}<p class="note">${
+      mode === 'shadow'
+        ? 'Mode bayangan aktif, menunggu pembacaan pertama akun.'
+        : 'Belum terhubung. Setelah kunci API dengan izin lihat saja dipasang di server, halaman ini menampilkan saldo asli dan order yang akan dikirim, tanpa mengirim order apa pun.'
+    }</p></section>`;
+  }
+  const state = a.ok
+    ? `Terhubung, hanya membaca. Terakhir dibaca ${esc(ago(now - a.at))}.`
+    : `Gagal membaca: ${esc(liveError(a.error?.code ?? '', a.error?.message ?? ''))}.${a.lastOkAt ? ` Angka di bawah dari pembacaan ${esc(ago(now - a.lastOkAt))}.` : ''}`;
+  const idrFree = a.idr ? Number(a.idr.free) : null;
+  const idrHold = a.idr ? Number(a.idr.hold) : null;
+  const facts = `<dl class="facts">
+<div><dt>Nilai akun</dt><dd><span class="v">${a.equityIdr === null ? '–' : esc(idr(a.equityIdr))}</span><span class="s">${a.unpriced.length ? `tanpa ${esc(a.unpriced.map((x) => x.toUpperCase()).join(', '))} (tak ada harga)` : 'IDR + semua koin'}</span></dd></div>
+<div><dt>IDR bebas</dt><dd><span class="v">${idrFree === null ? '–' : esc(idr(idrFree))}</span><span class="s">${idrHold ? `${esc(idr(idrHold))} tertahan di order` : 'tidak ada yang tertahan'}</span></dd></div>
+<div><dt>Order terbuka</dt><dd><span class="v">${a.openOrders.length}</span><span class="s">di bursa sekarang</span></dd></div>
+<div><dt>Selisih jam</dt><dd><span class="v">${a.clockDriftMs === null ? '–' : `${esc(num(a.clockDriftMs / 1000, 1))} dtk`}</span><span class="s">server dibanding bursa</span></dd></div>
+</dl>`;
+  const coins = table(
+    [{ label: 'Koin' }, { label: 'Jumlah', num: true }, { label: 'Tertahan', num: true }, { label: 'Harga', num: true }, { label: 'Nilai', num: true }],
+    a.assets.map((x) => [esc(x.asset.toUpperCase()), esc(num(Number(x.free), 8)), Number(x.hold) ? esc(num(Number(x.hold), 8)) : '–', x.priceIdr ? esc(price(Number(x.priceIdr))) : '–', x.valueIdr ? esc(idr(x.valueIdr)) : '–']),
+    'Tidak ada koin di akun.',
+  );
+  const open = a.openOrders.length
+    ? `<h3>Order terbuka di bursa</h3>${table(
+        [{ label: 'Pasangan' }, { label: 'Arah' }, { label: 'Harga', num: true }, { label: 'Sisa', num: true }, { label: 'Dibuat' }, { label: 'ID klien' }],
+        a.openOrders.map((o) => [esc(coin(o.pair)), o.side === 'buy' ? 'Beli' : 'Jual', esc(price(Number(o.price))), `${esc(num(Number(o.remain), 8))} ${esc(o.unit.toUpperCase())}`, esc(wibShort(o.submitTime)), esc(o.clientOrderId ?? '–')]),
+      )}`
+    : '';
+  const shadow = table(
+    [{ label: 'Waktu' }, { label: 'Strategi' }, { label: 'Order' }, { label: 'Harga batas', num: true }, { label: 'Nilai', num: true }, { label: 'Hasil' }],
+    a.shadow.map((o) => {
+      const [label, t] = VERDICT[o.verdict];
+      return [esc(wibShort(o.at)), LANE_NAME[o.lane], `${o.side === 'buy' ? 'Beli' : 'Jual'} ${esc(num(Number(o.realQty), 8))} ${esc(coin(o.symbol))}`, esc(price(Number(o.limitPrice))), esc(idr(o.realNotionalIdr)), badge(label, t)];
+    }),
+    'Belum ada. Muncul setelah strategi membeli atau menjual di akun simulasi.',
+  );
+  const lanes = a.lanes.map((l) => LANE_NAME[l]).join(' dan ') || 'tidak ada';
+  return `<section>${head}
+<p class="note">${state} Mode bayangan: program tidak bisa mengirim atau membatalkan order.</p>
+${facts}
+${coins}
+${open}
+<h3>Order yang akan dikirim (mode bayangan)</h3>
+<p class="note">Setiap order Strategi ${esc(lanes)} di akun simulasi diterjemahkan ke ukuran akun asli (porsi modal yang sama), dicek terhadap minimum bursa dan saldo, lalu hanya dicatat.</p>
+${shadow}
+</section>`;
 }
 
 const RESULT: Record<string, string> = { ok: 'selesai', error: 'gagal', starting: 'baru mulai', ...SKIP };
@@ -69,6 +148,7 @@ export function renderSystemBody(now: number, live: LiveInfo, v2: PaperState | n
 ${probs.length ? `<ul class="why">${probs.map((p) => `<li class="${p.level === 'bad' ? 'down' : 'waitc'}">${esc(p.text)}</li>`).join('')}</ul>` : '<p class="why">Program paper melapor rutin, kedua strategi memutuskan tepat waktu, dan data pasar mengalir.</p>'}
 </section>
 ${facts}
+${renderAccount(x?.account ?? null, hb?.live?.mode ?? 'off', now)}
 ${x ? renderHealth(x.health, hb, now) : ''}
 ${x ? renderLog(x.events) : ''}
 ${x ? renderMaker(x.maker) : ''}

@@ -121,6 +121,7 @@ main{display:block}
 section{margin-top:34px}
 h2{font-size:18px;line-height:1.3;font-weight:650;margin:0 0 4px}
 h2+.note,h2+.lede{margin-top:0}
+h3{font-size:15.5px;line-height:1.3;font-weight:650;margin:22px 0 2px}h3+.note{margin-top:0}
 .lede{color:var(--pencil);font-size:14px;margin:0 0 12px;max-width:70ch}
 .note{color:var(--pencil);font-size:13.5px;margin:10px 0 0;max-width:72ch}
 .empty{color:var(--pencil);margin:6px 0 0}

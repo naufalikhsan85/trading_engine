@@ -47,6 +47,11 @@ services:
       PAPER_V2_UNIVERSE: btc_idr,eth_idr,xrp_idr,sol_idr,bnb_idr,doge_idr,ada_idr,hype_idr,sui_idr,link_idr,near_idr,hbar_idr,ondo_idr,ena_idr,qnt_idr,strk_idr,pepe_idr,shib_idr,bome_idr,pengu_idr,fartcoin_idr,aster_idr,blur_idr,portal_idr,neon_idr
       PAPER_VOTE_CAPITAL: "10000000"
       PAPER_VOTE_MINUTE: "45"
+      # Live SHADOW mode (read-only): set both in .env to read the real Indodax account. View permission only,
+      # never withdraw. This service only: the dashboard never gets the key.
+      INDODAX_API_KEY: ${INDODAX_API_KEY:-}
+      INDODAX_API_SECRET: ${INDODAX_API_SECRET:-}
+      LIVE_SHADOW_LANES: ${LIVE_SHADOW_LANES:-vote}
     volumes: [paperdata:/data, ctl:/ctl]
     read_only: true
     tmpfs: [/tmp]

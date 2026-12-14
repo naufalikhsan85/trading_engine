@@ -26,6 +26,7 @@ The paper daemon runs two independent simulated accounts in the same container:
   `PAPER_VOTE_MIN_PAIRS` (150) pairs have the decision bar it waits; after `PAPER_VOTE_FORCE_HOUR` (06 UTC) it runs
   with entries halted so trailing-stop exits still happen.
 - Dashboard (Indonesian): `/` Strategi V2, `/vote` Strategi Vote (old `/?lane=vote` redirects), `/charts` daily candles with the vote signals (plus watched pairs from `PAPER_CHART_WATCH`, default `hart_idr`, charted but never traded), `/system` health, event log and settings. Pause / Run tick / Close all act on both lanes.
+- Live shadow mode (read-only): with `INDODAX_API_KEY` and `INDODAX_API_SECRET` in `.env` (key with view permission only), the paper service reads the real account every 5 min (`/data/live-account.json`) and, after each decision, logs the order the live venue would send for the real balance (`/data/live-shadow.jsonl`, same fraction of equity, exchange step/minimum, free balance). The client refuses `trade`/`cancel`/`withdraw`, so nothing is sent. `/system` shows the account under "Akun Indodax asli". One read by hand: `docker compose exec paper ../../node_modules/.bin/tsx src/cli.ts live-check`. Remove the two lines and `docker compose up -d paper` to switch it off.
 - One-off dry decision: `docker compose exec paper ../../node_modules/.bin/tsx src/cli.ts vote-tick --dry --state=/data/vote-state.json`.
 
 ## Trusted HTTPS behind a shared public IP (in use: sslip.io + provider Domain forwarding)

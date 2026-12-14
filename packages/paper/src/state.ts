@@ -20,7 +20,8 @@ export interface TickReport {
   tradeable: boolean | null;
   target: string[];
   ranked: { symbol: string; rs: number }[];
-  actions: { symbol: string; action: string; reason: string; qty?: string; status?: string }[];
+  /** Submitted orders carry the limit price and client order id (used by the live shadow log). */
+  actions: { symbol: string; action: string; reason: string; qty?: string; status?: string; price?: string; cid?: string }[];
   warnings: string[];
   equityIdr: string;
   cashIdr: string;

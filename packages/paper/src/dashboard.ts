@@ -1,5 +1,6 @@
 import { renderHistory, renderMarket } from './panels.js';
 import type { HealthSnapshot, MarketSnapshot } from './panels.js';
+import type { LiveSnapshot } from './live.js';
 import type { MakerReport } from './maker/run.js';
 import type { AckFile, ControlFile } from './control.js';
 import type { PaperState, TickReport } from './state.js';
@@ -13,10 +14,18 @@ const DAY = 86_400_000;
 export interface LiveInfo {
   control: ControlFile;
   ack: AckFile;
-  heartbeat: { at?: number; result?: string; error?: string; universe?: number; newestBar?: string | null; vote?: { result?: string; error?: string; lastAsOf?: number | null } } | null;
+  heartbeat: {
+    at?: number;
+    result?: string;
+    error?: string;
+    universe?: number;
+    newestBar?: string | null;
+    vote?: { result?: string; error?: string; lastAsOf?: number | null };
+    live?: { mode: 'shadow' | 'off'; ok?: boolean | null; at?: number | null; error?: string | null };
+  } | null;
   disk: { totalBytes: number; freeBytes: number } | null;
   nonce: string;
-  extras?: { market: MarketSnapshot | null; health: HealthSnapshot | null; maker: MakerReport | null; events: string[] };
+  extras?: { market: MarketSnapshot | null; health: HealthSnapshot | null; maker: MakerReport | null; events: string[]; account?: LiveSnapshot | null };
 }
 
 /** Which paper account a page shows: the V2 momentum account or the momentum-vote account. */

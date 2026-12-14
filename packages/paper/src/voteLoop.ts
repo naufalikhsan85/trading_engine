@@ -121,7 +121,7 @@ export async function runVoteTick(rt: Runtime, cfg: PaperRunConfig, params: Part
       continue;
     }
     const t = await rt.coord.submit(intent(x.symbol, 'sell', qty, limit, `vote-${dateOf(lastBar.time)}-${x.symbol}-sell`, inp.now, cfg, VOTE_STRATEGY_ID));
-    actions.push({ symbol: x.symbol, action: 'sell', reason: x.reason, qty: qty.toString(), status: String(t.status) });
+    actions.push({ symbol: x.symbol, action: 'sell', reason: x.reason, qty: qty.toString(), status: String(t.status), price: t.intent.limitPrice.toString(), cid: t.intent.clientOrderId });
   }
 
   // ---- Entries ----
@@ -182,7 +182,7 @@ export async function runVoteTick(rt: Runtime, cfg: PaperRunConfig, params: Part
         }
         const t = await rt.coord.submit(intent(e.symbol, 'buy', qty, fill, `vote-${dateOf(lastBar.time)}-${e.symbol}-buy`, inp.now, cfg, VOTE_STRATEGY_ID));
         rt.stops.set(e.symbol, `${e.stop}|${decision.asOf + DAY}`);
-        actions.push({ symbol: e.symbol, action: 'buy', reason: `liq#${e.rank + 1} votes ${e.votes}/6 size ${(e.targetFrac * 100).toFixed(1)}%`, qty: qty.toString(), status: String(t.status) });
+        actions.push({ symbol: e.symbol, action: 'buy', reason: `liq#${e.rank + 1} votes ${e.votes}/6 size ${(e.targetFrac * 100).toFixed(1)}%`, qty: qty.toString(), status: String(t.status), price: t.intent.limitPrice.toString(), cid: t.intent.clientOrderId });
       }
     }
   }

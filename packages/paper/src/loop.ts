@@ -133,7 +133,7 @@ export async function runTick(rt: Runtime, cfg: PaperRunConfig, inp: TickInput):
       continue;
     }
     const t = await rt.coord.submit(intent(sym, 'sell', qty, limit, `paper-${dateOf(lastBar.time)}-${sym}-sell`, inp.now, cfg));
-    actions.push({ symbol: sym, action: 'sell', reason, qty: qty.toString(), status: String(t.status) });
+    actions.push({ symbol: sym, action: 'sell', reason, qty: qty.toString(), status: String(t.status), price: t.intent.limitPrice.toString(), cid: t.intent.clientOrderId });
   }
 
   // ---- Entries ----
@@ -185,7 +185,7 @@ export async function runTick(rt: Runtime, cfg: PaperRunConfig, inp: TickInput):
         const limit = ask.mul(dec(1).add(cfg.limits.slippageRate));
         const t = await rt.coord.submit(intent(sym, 'buy', d.approvedQuantity, limit, `paper-${dateOf(lastBar.time)}-${sym}-buy`, inp.now, cfg));
         rt.stops.set(sym, `${stop.toString()}|${decision.asOf}`);
-        actions.push({ symbol: sym, action: 'buy', reason: `rank#${decision.target.indexOf(sym) + 1}`, qty: d.approvedQuantity.toString(), status: String(t.status) });
+        actions.push({ symbol: sym, action: 'buy', reason: `rank#${decision.target.indexOf(sym) + 1}`, qty: d.approvedQuantity.toString(), status: String(t.status), price: t.intent.limitPrice.toString(), cid: t.intent.clientOrderId });
       }
     }
   }
@@ -253,7 +253,7 @@ export async function runFlatten(
     }
     const t = await rt.coord.submit(intent(p.symbol, 'sell', qty, limit, `paper-manual-${requestId}-${p.symbol}-sell`, inp.now, cfg));
     rt.stops.delete(p.symbol);
-    actions.push({ symbol: p.symbol, action: 'sell', reason: 'manual_flatten', qty: qty.toString(), status: String(t.status) });
+    actions.push({ symbol: p.symbol, action: 'sell', reason: 'manual_flatten', qty: qty.toString(), status: String(t.status), price: t.intent.limitPrice.toString(), cid: t.intent.clientOrderId });
   }
   await rt.coord.sync();
   const rec = await rt.coord.reconcile();

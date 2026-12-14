@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { CONTROL_ACTIONS, applyAction, readAck, readControl, writeControl, type ControlAction } from './control.js';
 import { fillsCsv, readEvents, readJson } from './panels.js';
+import { LIVE_FILE, type LiveSnapshot } from './live.js';
 import type { HealthSnapshot, MarketSnapshot } from './panels.js';
 import type { MakerReport } from './maker/run.js';
 import { LANES, renderBody, renderDashboard, type Lane, type LiveInfo } from './dashboard.js';
@@ -100,6 +101,7 @@ function live(o: ServeOptions, nonce: string): LiveInfo {
     health: readJson<HealthSnapshot>(`${o.dataDir}/health.json`),
     maker: readJson<MakerReport>(`${o.dataDir}/maker-report.json`),
     events: readEvents(o.dataDir, 40),
+    account: readJson<LiveSnapshot>(`${o.dataDir}/${LIVE_FILE}`),
   };
   return { control: readControl(o.ctlDir), ack: readAck(o.ctlDir), heartbeat, disk, nonce, extras };
 }
