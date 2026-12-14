@@ -569,10 +569,14 @@ if (cmd === 'init') {
 } else if (cmd === 'live-check') {
   // One read of the real account (shadow mode): balances, open orders, clock drift. Never prints secrets.
   const creds = liveCredsFromEnv(process.env);
-  if (!creds) throw new Error('INDODAX_API_KEY and INDODAX_API_SECRET are not set');
   const url = dbUrl();
-  const snap = await syncAccount(new IndodaxPrivateClient(creds), (a) => (url ? pricesFromDb(url, a, Date.now()) : Promise.resolve(new Map())), Date.now, null, shadowLanesFromEnv(process.env));
-  if (!snap.ok) {
+  const snap = !creds
+    ? null
+    : await syncAccount(new IndodaxPrivateClient(creds), (a) => (url ? pricesFromDb(url, a, Date.now()) : Promise.resolve(new Map())), Date.now, null, shadowLanesFromEnv(process.env));
+  if (!snap) {
+    console.log('live shadow mode is off: INDODAX_API_KEY and INDODAX_API_SECRET are not set for the paper service');
+    process.exitCode = 1;
+  } else if (!snap.ok) {
     console.log(`NOT CONNECTED: ${snap.error?.code}: ${snap.error?.message}`);
     process.exitCode = 1;
   } else {
