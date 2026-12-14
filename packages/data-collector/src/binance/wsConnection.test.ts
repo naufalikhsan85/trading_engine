@@ -10,13 +10,15 @@ class FakeWS {
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
   closed = false;
+  /** Half-open TCP: close() starts the closing handshake but the close event never arrives. */
+  hang = false;
   constructor(readonly url: string) {
     FakeWS.instances.push(this);
   }
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.onclose?.();
+    if (!this.hang) this.onclose?.();
   }
   open(): void {
     this.onopen?.();
@@ -125,6 +127,39 @@ describe('WsConnection', () => {
     expect(ws.closed).toBe(false);
     vi.advanceTimersByTime(2500);
     expect(ws.closed).toBe(true);
+    conn.stop();
+  });
+
+  it('replaces a silent connection even when its close event never arrives (half-open TCP), once', () => {
+    const { conn, health } = make({ staleAfterMs: 10_000, watchdogMs: 1000 });
+    conn.start();
+    const ws = FakeWS.instances[0]!;
+    ws.hang = true;
+    ws.open();
+    vi.advanceTimersByTime(11_000);
+    expect(ws.closed).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWS.instances).toHaveLength(2);
+    const next = FakeWS.instances[1]!;
+    next.open();
+    // a late close event from the abandoned socket does not trigger a second reconnect
+    ws.onclose?.();
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(5000);
+      next.send('x', i);
+    }
+    expect(FakeWS.instances).toHaveLength(2);
+    expect(next.closed).toBe(false);
+    expect(health.snapshot().sources['binance:t']?.reconnects).toBe(1);
+    conn.stop();
+  });
+
+  it('retries a connect attempt that never opens', () => {
+    const { conn } = make({ staleAfterMs: 10_000, watchdogMs: 1000 });
+    conn.start();
+    FakeWS.instances[0]!.hang = true; // never opens, never closes
+    vi.advanceTimersByTime(12_000);
+    expect(FakeWS.instances).toHaveLength(2);
     conn.stop();
   });
 

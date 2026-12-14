@@ -90,9 +90,38 @@ export class WsConnection {
     this.watchdog = setInterval(() => {
       if (this.ws && Date.now() - this.lastMsgAt > this.staleAfterMs) {
         this.log.warn({ conn: this.name }, 'no messages, recycling connection');
-        this.ws.close();
+        this.abandon(this.ws);
       }
     }, this.watchdogMs);
+  }
+
+  /**
+   * Drop a socket and reconnect WITHOUT waiting for its close event: on a half-open TCP connection (e.g. a NAT
+   * that forgot the mapping) close() starts a handshake that never completes, so onclose may never fire.
+   */
+  private abandon(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    try {
+      ws.close();
+    } catch {
+      // already closing
+    }
+    this.scheduleReconnect();
+  }
+
+  private scheduleReconnect(): void {
+    if (this.rotateTimer) clearTimeout(this.rotateTimer);
+    this.rotateTimer = null;
+    if (this.stopped) return;
+    // A connection that lived a while resets the backoff; a flapping one keeps growing it.
+    if (this.openedAt > 0 && Date.now() - this.openedAt > 30_000) this.backoff = 1000;
+    const delay = Math.min(MAX_BACKOFF_MS, this.backoff) + Math.floor(Math.random() * 500);
+    this.backoff = Math.min(MAX_BACKOFF_MS, this.backoff * 2);
+    this.openedAt = 0;
+    this.health.reconnect(`binance:${this.name}`);
+    this.log.warn({ conn: this.name, delay }, 'ws closed, reconnecting');
+    this.retryTimer = setTimeout(() => this.connect(true), delay);
   }
 
   stop(): void {
@@ -106,6 +135,8 @@ export class WsConnection {
     if (this.stopped) return;
     const ws = new this.factory(this.url);
     this.ws = ws;
+    // The watchdog also covers an attempt that never opens.
+    this.lastMsgAt = Date.now();
 
     ws.onopen = () => {
       this.openedAt = Date.now();
@@ -114,7 +145,7 @@ export class WsConnection {
       if (isReconnect) this.onReconnected();
       this.rotateTimer = setTimeout(() => {
         this.log.info({ conn: this.name }, 'rotating connection before 24h limit');
-        ws.close();
+        this.abandon(ws);
       }, this.rotateAfterMs);
     };
 
@@ -134,17 +165,9 @@ export class WsConnection {
     ws.onerror = () => this.health.error(`binance:${this.name}`);
 
     ws.onclose = () => {
-      if (this.ws !== ws) return;
-      if (this.rotateTimer) clearTimeout(this.rotateTimer);
-      if (this.stopped) return;
-      // A connection that lived a while resets the backoff; a flapping one keeps growing it.
-      if (this.openedAt > 0 && Date.now() - this.openedAt > 30_000) this.backoff = 1000;
-      const delay = Math.min(MAX_BACKOFF_MS, this.backoff) + Math.floor(Math.random() * 500);
-      this.backoff = Math.min(MAX_BACKOFF_MS, this.backoff * 2);
-      this.openedAt = 0;
-      this.health.reconnect(`binance:${this.name}`);
-      this.log.warn({ conn: this.name, delay }, 'ws closed, reconnecting');
-      this.retryTimer = setTimeout(() => this.connect(true), delay);
+      if (this.ws !== ws) return; // abandoned earlier: its replacement is already scheduled
+      this.ws = null;
+      this.scheduleReconnect();
     };
   }
 }
