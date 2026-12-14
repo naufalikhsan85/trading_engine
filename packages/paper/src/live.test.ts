@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IndodaxApiError } from '@algo/executor';
 import type { IndodaxAccountInfo, IndodaxOpenOrder } from '@algo/executor';
-import { LIVE_FILE, SHADOW_LOG, liveCredsFromEnv, recordShadow, shadowLanesFromEnv, shadowOrders, syncAccount, writeSnapshot } from './live.js';
+import { LIVE_FILE, SHADOW_LOG, liveCredsFromEnv, liveHoldMs, recordShadow, shadowLanesFromEnv, shadowOrders, syncAccount, writeSnapshot } from './live.js';
 import type { LiveSnapshot } from './live.js';
 import type { TickReport } from './state.js';
 
@@ -55,6 +55,21 @@ describe('syncAccount', () => {
     expect(bad.error).toEqual({ code: 'invalid_credentials', message: 'Invalid credentials.' });
     expect(bad.idr).toEqual(ok.idr);
     expect(bad.lastOkAt).toBe(ok.lastOkAt);
+  });
+});
+
+describe('liveHoldMs', () => {
+  const failed = (code: string, message = ''): LiveSnapshot => ({
+    version: 1, mode: 'shadow', at: 1, ok: false, error: { code, message }, lastOkAt: null, clockDriftMs: null, idr: null, assets: [], equityIdr: null, unpriced: [], openOrders: [], shadow: [], lanes: ['vote'],
+  });
+  it('a rejected key is never retried (until restart); a block or rate limit waits an hour; other errors retry next round', () => {
+    expect(liveHoldMs(failed('bad_sign', 'Invalid credentials. Bad sign.'))).toBe(Infinity);
+    expect(liveHoldMs(failed('invalid_credentials'))).toBe(Infinity);
+    expect(liveHoldMs(failed('http_200', 'Invalid credentials. API not found'))).toBe(Infinity);
+    expect(liveHoldMs(failed('http_403'))).toBe(3_600_000);
+    expect(liveHoldMs(failed('too_many_requests'))).toBe(3_600_000);
+    expect(liveHoldMs(failed('network'))).toBe(0);
+    expect(liveHoldMs({ ...failed('x'), ok: true, error: null })).toBe(0);
   });
 });
 

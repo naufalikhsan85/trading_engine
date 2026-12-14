@@ -17,7 +17,7 @@ import { buildVoteCharts } from './charts.js';
 import type { MakerReport } from './maker/run.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
 import type { TickReport } from './state.js';
-import { LIVE_FILE, liveCredsFromEnv, pricesFromDb, recordShadow, shadowLanesFromEnv, shadowOrders, syncAccount, writeSnapshot } from './live.js';
+import { LIVE_FILE, liveCredsFromEnv, liveHoldMs, pricesFromDb, recordShadow, shadowLanesFromEnv, shadowOrders, syncAccount, writeSnapshot } from './live.js';
 import type { Lane, LiveSnapshot } from './live.js';
 
 /**
@@ -344,18 +344,25 @@ async function daemon(): Promise<void> {
     liveSnap = null;
   }
   let nextLive = 0;
+  /** No reads before this time: Infinity after a rejected key (until restart), an hour after a block. */
+  let liveHoldUntil = 0;
   const liveSync = async (): Promise<void> => {
-    if (!liveClient) return;
+    if (!liveClient || Date.now() < liveHoldUntil) return;
     const url = dbUrl();
     const wasOk = liveSnap?.ok;
     liveSnap = await syncAccount(liveClient, (a) => (url ? pricesFromDb(url, a, Date.now()) : Promise.resolve(new Map())), Date.now, liveSnap, shadowLanes);
+    const hold = liveHoldMs(liveSnap);
+    liveHoldUntil = hold === Infinity ? Infinity : hold > 0 ? Date.now() + hold : 0;
+    liveSnap = { ...liveSnap, stopped: hold === Infinity, retryAt: hold > 0 && hold !== Infinity ? liveHoldUntil : null };
     writeSnapshot(dir, liveSnap);
+    if (hold === Infinity) log({ event: 'live_stopped', error: liveSnap.error?.code ?? null, hint: 'fix INDODAX_API_KEY/SECRET in .env, then docker compose up -d paper' });
     if (!liveSnap.ok || wasOk !== true) log({ event: 'live_sync', ok: liveSnap.ok, error: liveSnap.error?.code ?? null, equityIdr: liveSnap.equityIdr, openOrders: liveSnap.openOrders.length });
   };
   const shadow = async (lane: Lane, r: TickReport & { _rules?: Map<string, { stepSize: string; minNotional: string }> }): Promise<void> => {
     if (!liveClient || !shadowLanes.includes(lane) || !r.actions.some((a) => a.action === 'buy' || a.action === 'sell')) return;
     try {
       await liveSync();
+      if (!liveSnap) return;
       const orders = shadowOrders(r, lane, r._rules ?? new Map(), liveSnap, Date.now(), LEGACY_FEES.buy);
       liveSnap = recordShadow(dir, liveSnap!, orders);
       writeSnapshot(dir, liveSnap);

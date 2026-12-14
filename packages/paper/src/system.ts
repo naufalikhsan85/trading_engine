@@ -50,6 +50,7 @@ export function systemProblems(now: number, live: LiveInfo, v2: PaperState | nul
 
 /** Exchange error codes in plain words (the raw message is kept for anything unknown). */
 export function liveError(code: string, message: string): string {
+  if (code === 'bad_sign') return 'kunci rahasia (secret) tidak cocok dengan kunci API';
   if (code === 'invalid_credentials') return 'kunci API ditolak bursa (salah, dihapus, atau izinnya kurang)';
   if (code === 'http_403') return 'akses diblokir bursa (HTTP 403)';
   if (code === 'too_many_requests' || code === 'http_429') return 'terlalu banyak permintaan, bursa membatasi sementara';
@@ -79,7 +80,13 @@ export function renderAccount(a: LiveSnapshot | null, mode: 'shadow' | 'off', no
   }
   const state = a.ok
     ? `Terhubung, hanya membaca. Terakhir dibaca ${esc(ago(now - a.at))}.`
-    : `Gagal membaca: ${esc(liveError(a.error?.code ?? '', a.error?.message ?? ''))}.${a.lastOkAt ? ` Angka di bawah dari pembacaan ${esc(ago(now - a.lastOkAt))}.` : ''}`;
+    : `Gagal membaca: ${esc(liveError(a.error?.code ?? '', a.error?.message ?? ''))}.${
+        a.stopped
+          ? ' Program berhenti mencoba sampai kunci di server diperbaiki dan layanan paper dinyalakan ulang.'
+          : a.retryAt
+            ? ` Dicoba lagi ${esc(wibShort(a.retryAt))} WIB.`
+            : ''
+      }${a.lastOkAt ? ` Angka di bawah dari pembacaan ${esc(ago(now - a.lastOkAt))}.` : ''}`;
   const idrFree = a.idr ? Number(a.idr.free) : null;
   const idrHold = a.idr ? Number(a.idr.hold) : null;
   const facts = `<dl class="facts">

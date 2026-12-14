@@ -51,6 +51,23 @@ export interface LiveSnapshot {
   /** Newest first. */
   shadow: ShadowOrder[];
   lanes: Lane[];
+  /** The daemon stopped reading after a rejected key (until the service restarts with a fixed key). */
+  stopped?: boolean;
+  /** Next read after a block or rate limit (ms), null when reads run on the normal 5-minute cadence. */
+  retryAt?: number | null;
+}
+
+/**
+ * How long to hold off after a failed read. A rejected key is not retried at all (Infinity: until the service
+ * restarts with a fixed key), because repeated failed logins from the server's IP could get it blocked, and the
+ * market-data collector shares that IP. A block (403) or rate limit waits an hour. Other errors: next round.
+ */
+export function liveHoldMs(s: LiveSnapshot): number {
+  if (s.ok || !s.error) return 0;
+  const { code, message } = s.error;
+  if (code === 'invalid_credentials' || code === 'bad_sign' || /invalid credentials|bad sign/i.test(message)) return Infinity;
+  if (code === 'http_403' || code === 'http_429' || code === 'too_many_requests') return 60 * 60_000;
+  return 0;
 }
 
 export function liveCredsFromEnv(env: NodeJS.ProcessEnv): IndodaxCredentials | null {

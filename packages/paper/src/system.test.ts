@@ -73,6 +73,14 @@ describe('real account panel (shadow mode)', () => {
     expect(p.join()).toContain('selisih 4,2 detik');
   });
 
+  it('a rejected key says the program stopped trying; a block says when it retries', () => {
+    const stopped = renderAccount(snap({ ok: false, error: { code: 'bad_sign', message: 'Invalid credentials. Bad sign.' }, stopped: true, lastOkAt: null }), 'shadow', NOW);
+    expect(stopped).toContain('kunci rahasia (secret) tidak cocok dengan kunci API');
+    expect(stopped).toContain('berhenti mencoba');
+    const held = renderAccount(snap({ ok: false, error: { code: 'http_403', message: '' }, retryAt: NOW + 3_600_000 }), 'shadow', NOW);
+    expect(held).toContain('Dicoba lagi');
+  });
+
   it('exchange error codes in plain words', () => {
     expect(liveError('http_403', '')).toContain('diblokir');
     expect(liveError('too_many_requests', '')).toContain('terlalu banyak');
