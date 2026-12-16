@@ -48,6 +48,8 @@ export interface LiveSnapshot {
   equityIdr: string | null;
   unpriced: string[];
   openOrders: IndodaxOpenOrder[];
+  /** The account's `can*` permission flags as the exchange reports them (e.g. canTrade), from the last good read. */
+  keyFlags: Record<string, boolean> | null;
   /** Newest first. */
   shadow: ShadowOrder[];
   lanes: Lane[];
@@ -65,7 +67,7 @@ export interface LiveSnapshot {
 export function liveHoldMs(s: LiveSnapshot): number {
   if (s.ok || !s.error) return 0;
   const { code, message } = s.error;
-  if (code === 'invalid_credentials' || code === 'bad_sign' || /invalid credentials|bad sign/i.test(message)) return Infinity;
+  if (code === 'invalid_credentials' || code === 'bad_sign' || code === 'access_denied' || /invalid credentials|bad sign/i.test(message)) return Infinity;
   if (code === 'http_403' || code === 'http_429' || code === 'too_many_requests') return 60 * 60_000;
   return 0;
 }
@@ -128,6 +130,7 @@ export async function syncAccount(
       equityIdr: equity.toFixed(0),
       unpriced,
       openOrders,
+      keyFlags: info.flags,
     };
   } catch (e) {
     const err = e instanceof IndodaxApiError ? { code: e.code, message: e.message } : { code: 'error', message: String((e as Error).message ?? e).slice(0, 300) };
@@ -143,6 +146,7 @@ export async function syncAccount(
       equityIdr: prev?.equityIdr ?? null,
       unpriced: prev?.unpriced ?? [],
       openOrders: prev?.openOrders ?? [],
+      keyFlags: prev?.keyFlags ?? null,
     };
   }
 }

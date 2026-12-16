@@ -15,6 +15,7 @@ const info = (over: Partial<IndodaxAccountInfo> = {}): IndodaxAccountInfo => ({
     ['pepe', { free: '100000', hold: '0' }],
     ['dust', { free: '3', hold: '0' }],
   ]),
+  flags: { canTrade: false },
   ...over,
 });
 const fakeClient = (i: IndodaxAccountInfo | Error, orders: IndodaxOpenOrder[] = []) => ({
@@ -46,6 +47,7 @@ describe('syncAccount', () => {
     expect(s.assets.find((a) => a.asset === 'pepe')?.valueIdr).toBe('7000');
     expect(s.clockDriftMs).toBe(100);
     expect(s.lanes).toEqual(['vote']);
+    expect(s.keyFlags).toEqual({ canTrade: false });
   });
 
   it('a failed read keeps the last known balances and reports the exchange error', async () => {
@@ -55,17 +57,19 @@ describe('syncAccount', () => {
     expect(bad.error).toEqual({ code: 'invalid_credentials', message: 'Invalid credentials.' });
     expect(bad.idr).toEqual(ok.idr);
     expect(bad.lastOkAt).toBe(ok.lastOkAt);
+    expect(bad.keyFlags).toEqual(ok.keyFlags);
   });
 });
 
 describe('liveHoldMs', () => {
   const failed = (code: string, message = ''): LiveSnapshot => ({
-    version: 1, mode: 'shadow', at: 1, ok: false, error: { code, message }, lastOkAt: null, clockDriftMs: null, idr: null, assets: [], equityIdr: null, unpriced: [], openOrders: [], shadow: [], lanes: ['vote'],
+    version: 1, mode: 'shadow', at: 1, ok: false, error: { code, message }, lastOkAt: null, clockDriftMs: null, idr: null, assets: [], equityIdr: null, unpriced: [], openOrders: [], keyFlags: null, shadow: [], lanes: ['vote'],
   });
   it('a rejected key is never retried (until restart); a block or rate limit waits an hour; other errors retry next round', () => {
     expect(liveHoldMs(failed('bad_sign', 'Invalid credentials. Bad sign.'))).toBe(Infinity);
     expect(liveHoldMs(failed('invalid_credentials'))).toBe(Infinity);
     expect(liveHoldMs(failed('http_200', 'Invalid credentials. API not found'))).toBe(Infinity);
+    expect(liveHoldMs(failed('access_denied'))).toBe(Infinity);
     expect(liveHoldMs(failed('http_403'))).toBe(3_600_000);
     expect(liveHoldMs(failed('too_many_requests'))).toBe(3_600_000);
     expect(liveHoldMs(failed('network'))).toBe(0);
@@ -78,7 +82,7 @@ describe('shadowOrders', () => {
     version: 1, mode: 'shadow', at: 1, ok: true, error: null, lastOkAt: 1, clockDriftMs: 0,
     idr: { free: '1500000', hold: '0' },
     assets: [{ asset: 'pepe', free: '100000', hold: '0', priceIdr: '0.07', valueIdr: '7000' }],
-    equityIdr: '2000000', unpriced: [], openOrders: [], shadow: [], lanes: ['vote'], ...over,
+    equityIdr: '2000000', unpriced: [], openOrders: [], keyFlags: null, shadow: [], lanes: ['vote'], ...over,
   });
   const report = (actions: TickReport['actions']): TickReport => ({
     at: 1, asOf: '2026-12-13', regime: 'on', macroOk: true, tradeable: true, target: [], ranked: [], actions, warnings: [],
@@ -94,7 +98,7 @@ describe('shadowOrders', () => {
     expect(o!.realQty).toBe('0.08'); // 0.4 x 2,000,000 / 10,000,000
     expect(o!.realNotionalIdr).toBe('88000');
     expect(o!.verdict).toBe('would_send');
-    expect(o!.request).toEqual({ pair: 'sol_idr', type: 'buy', price: '1100000', sol: '0.08', order_type: 'limit', time_in_force: 'GTC', client_order_id: 'vote-2026-12-13-sol_idr-buy' });
+    expect(o!.request).toEqual({ symbol: 'solidr', side: 'BUY', type: 'LIMIT', price: '1100000', quantity: '0.08', timeInForce: 'GTC', newClientOrderId: 'vote-2026-12-13-sol_idr-buy' });
   });
 
   it('below the exchange minimum, short of IDR, nothing to sell, no rules, no account data', () => {
@@ -121,14 +125,14 @@ describe('shadowOrders', () => {
     expect(out).toHaveLength(1);
     expect(out[0]!.realQty).toBe('300000');
     expect(out[0]!.verdict).toBe('would_send');
-    expect(out[0]!.request).toMatchObject({ type: 'sell', pepe: '300000' });
+    expect(out[0]!.request).toMatchObject({ side: 'SELL', quantity: '300000' });
   });
 });
 
 describe('files', () => {
   it('snapshot written atomically; shadow orders appended to the log and kept newest first', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
-    const s: LiveSnapshot = { version: 1, mode: 'shadow', at: 1, ok: true, error: null, lastOkAt: 1, clockDriftMs: 0, idr: null, assets: [], equityIdr: '0', unpriced: [], openOrders: [], shadow: [], lanes: ['vote'] };
+    const s: LiveSnapshot = { version: 1, mode: 'shadow', at: 1, ok: true, error: null, lastOkAt: 1, clockDriftMs: 0, idr: null, assets: [], equityIdr: '0', unpriced: [], openOrders: [], keyFlags: null, shadow: [], lanes: ['vote'] };
     const o = (sym: string) => ({ at: 1, lane: 'vote' as const, symbol: sym, side: 'buy' as const, reason: '', paperQty: '1', limitPrice: '1', paperEquityIdr: '1', realEquityIdr: '0', realQty: '0', realNotionalIdr: '0', verdict: 'below_minimum' as const, request: null });
     const s2 = recordShadow(dir, recordShadow(dir, s, [o('a_idr')]), [o('b_idr'), o('c_idr')]);
     expect(s2.shadow.map((x) => x.symbol)).toEqual(['c_idr', 'b_idr', 'a_idr']);

@@ -41,6 +41,8 @@ export function systemProblems(now: number, live: LiveInfo, v2: PaperState | nul
   if (live.heartbeat?.live?.mode === 'shadow' && acct) {
     if (!acct.ok) out.push({ level: 'bad', text: `Akun Indodax asli tidak terbaca: ${liveError(acct.error?.code ?? '', acct.error?.message ?? '')}.` });
     else if (now - acct.at > 15 * 60_000) out.push({ level: 'warn', text: `Akun Indodax asli terakhir terbaca ${ago(now - acct.at)}.` });
+    const f = acct.keyFlags ?? {};
+    if (Object.entries(f).some(([k, v]) => v && /withdraw/i.test(k))) out.push({ level: 'bad', text: 'Kunci API Indodax punya izin penarikan dana. Hapus kunci itu dan buat yang baru tanpa izin penarikan.' });
     if (acct.clockDriftMs !== null && Math.abs(acct.clockDriftMs) > 2_000) out.push({ level: 'warn', text: `Jam server selisih ${num(Math.abs(acct.clockDriftMs) / 1000, 1)} detik dengan jam bursa; permintaan bisa ditolak.` });
   }
   const d = live.disk;
@@ -50,6 +52,8 @@ export function systemProblems(now: number, live: LiveInfo, v2: PaperState | nul
 
 /** Exchange error codes in plain words (the raw message is kept for anything unknown). */
 export function liveError(code: string, message: string): string {
+  if (code === 'access_denied') return 'akses ditolak bursa (izin kunci kurang, API dimatikan, atau bukan kunci TAPI v2)';
+  if (code === 'timestamp_out_of_window') return 'jam server berbeda terlalu jauh dengan jam bursa';
   if (code === 'bad_sign') return 'kunci rahasia (secret) tidak cocok dengan kunci API';
   if (code === 'invalid_credentials') return 'kunci API ditolak bursa (salah, dihapus, atau izinnya kurang)';
   if (code === 'http_403') return 'akses diblokir bursa (HTTP 403)';
@@ -68,6 +72,13 @@ const VERDICT: Record<ShadowOrder['verdict'], [string, Tone]> = {
 };
 const LANE_NAME = { v2: 'V2', vote: 'Vote' } as const;
 
+/** What the key may do, in words, from the exchange's can* flags. */
+export function keyRights(f: Record<string, boolean>): string {
+  const withdraw = Object.entries(f).some(([k, v]) => v && /withdraw/i.test(k));
+  const trade = f.canTrade === true;
+  return `Izin kunci di bursa: lihat${trade ? ', trading' : ''}${withdraw ? ', PENARIKAN DANA' : ''}${withdraw ? '.' : ', tanpa penarikan dana.'}`;
+}
+
 /** The real Indodax account, read-only, plus the orders the live venue would have sent (shadow mode). */
 export function renderAccount(a: LiveSnapshot | null, mode: 'shadow' | 'off', now: number): string {
   const head = '<h2>Akun Indodax asli</h2>';
@@ -79,7 +90,7 @@ export function renderAccount(a: LiveSnapshot | null, mode: 'shadow' | 'off', no
     }</p></section>`;
   }
   const state = a.ok
-    ? `Terhubung, hanya membaca. Terakhir dibaca ${esc(ago(now - a.at))}.`
+    ? `Terhubung, hanya membaca. Terakhir dibaca ${esc(ago(now - a.at))}.${a.keyFlags ? ` ${esc(keyRights(a.keyFlags))}` : ''}`
     : `Gagal membaca: ${esc(liveError(a.error?.code ?? '', a.error?.message ?? ''))}.${
         a.stopped
           ? ' Program berhenti mencoba sampai kunci di server diperbaiki dan layanan paper dinyalakan ulang.'

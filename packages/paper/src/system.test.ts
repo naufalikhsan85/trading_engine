@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveInfo } from './dashboard.js';
 import type { LiveSnapshot } from './live.js';
-import { liveError, renderAccount, renderSystemBody, systemProblems } from './system.js';
+import { keyRights, liveError, renderAccount, renderSystemBody, systemProblems } from './system.js';
 
 const NOW = Date.parse('2026-12-14T08:00:00Z');
 const snap = (over: Partial<LiveSnapshot> = {}): LiveSnapshot => ({
@@ -16,12 +16,13 @@ const snap = (over: Partial<LiveSnapshot> = {}): LiveSnapshot => ({
   assets: [{ asset: 'pepe', free: '100000', hold: '0', priceIdr: '0.07', valueIdr: '7000' }],
   equityIdr: '1757000',
   unpriced: [],
+  keyFlags: { canTrade: true, canWithdraw: false, canWithdrawFiat: false },
   openOrders: [{ orderId: '1', clientOrderId: 'manual-1', pair: 'btc_idr', side: 'buy', price: '850000000', orderType: 'limit', submitTime: NOW - 3_600_000, amount: '250000', remain: '250000', unit: 'idr' }],
   shadow: [
     {
       at: NOW - 120_000, lane: 'vote', symbol: 'sol_idr', side: 'buy', reason: 'liq#3', paperQty: '0.4', limitPrice: '1100000', paperEquityIdr: '10000000', realEquityIdr: '1757000',
       realQty: '0.07', realNotionalIdr: '77000', verdict: 'would_send',
-      request: { pair: 'sol_idr', type: 'buy', price: '1100000', sol: '0.07', order_type: 'limit', time_in_force: 'GTC', client_order_id: 'vote-2026-12-13-sol_idr-buy' },
+      request: { symbol: 'solidr', side: 'BUY', type: 'LIMIT', price: '1100000', quantity: '0.07', timeInForce: 'GTC', newClientOrderId: 'vote-2026-12-13-sol_idr-buy' },
     },
   ],
   lanes: ['vote'],
@@ -81,8 +82,18 @@ describe('real account panel (shadow mode)', () => {
     expect(held).toContain('Dicoba lagi');
   });
 
+  it('key rights in words; a key that can withdraw is flagged as a problem', () => {
+    expect(keyRights({ canTrade: true, canWithdraw: false })).toBe('Izin kunci di bursa: lihat, trading, tanpa penarikan dana.');
+    expect(keyRights({ canTrade: false })).toBe('Izin kunci di bursa: lihat, tanpa penarikan dana.');
+    expect(renderAccount(snap(), 'shadow', NOW)).toContain('Izin kunci di bursa: lihat, trading, tanpa penarikan dana.');
+    expect(systemProblems(NOW, live(snap()), null, null)).toEqual([]);
+    const risky = systemProblems(NOW, live(snap({ keyFlags: { canTrade: true, canWithdraw: true } })), null, null);
+    expect(risky[0]).toEqual({ level: 'bad', text: expect.stringContaining('izin penarikan dana') });
+  });
+
   it('exchange error codes in plain words', () => {
     expect(liveError('http_403', '')).toContain('diblokir');
+    expect(liveError('access_denied', '')).toContain('TAPI v2');
     expect(liveError('too_many_requests', '')).toContain('terlalu banyak');
     expect(liveError('odd_code', 'something')).toBe('odd_code: something');
   });

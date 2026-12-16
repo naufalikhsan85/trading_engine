@@ -587,7 +587,7 @@ if (cmd === 'init') {
     console.log(`NOT CONNECTED: ${snap.error?.code}: ${snap.error?.message}`);
     process.exitCode = 1;
   } else {
-    console.log(`connected (read-only). clock drift ${snap.clockDriftMs} ms`);
+    console.log(`connected (read-only). clock drift ${snap.clockDriftMs} ms; key flags ${JSON.stringify(snap.keyFlags)}`);
     console.log(`IDR free ${snap.idr?.free} hold ${snap.idr?.hold}; coins ${snap.assets.length}${snap.unpriced.length ? ` (no IDR price: ${snap.unpriced.join(', ')})` : ''}; equity ~${snap.equityIdr} IDR`);
     for (const a of snap.assets) console.log(`  ${a.asset.padEnd(10)} free ${a.free} hold ${a.hold} value ${a.valueIdr ?? '?'} IDR`);
     console.log(`open orders: ${snap.openOrders.length}`);
