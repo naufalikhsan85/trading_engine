@@ -31,6 +31,8 @@ services:
     env_file: collector.env
     environment:
       DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
+      # public "what is trending" snapshot every 6 h (information only)
+      MARKETDATA_TRENDING: "true"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

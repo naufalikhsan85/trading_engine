@@ -14,6 +14,8 @@ import { startServer } from './serve.js';
 import { runMakerLab } from './maker/run.js';
 import { buildHealth, buildMarket } from './panels.js';
 import { buildVoteCharts } from './charts.js';
+import { buildTrending, watchedPairs, writeTrending } from './trending.js';
+import { readJson } from './panels.js';
 import type { MakerReport } from './maker/run.js';
 import { initCapital, loadState, newRuntime, saveState, snapshot } from './state.js';
 import type { TickReport } from './state.js';
@@ -344,6 +346,7 @@ async function daemon(): Promise<void> {
     liveSnap = null;
   }
   let nextLive = 0;
+  let nextTrending = 0;
   /** No reads before this time: Infinity after a rejected key (until restart), an hour after a block. */
   let liveHoldUntil = 0;
   const liveSync = async (): Promise<void> => {
@@ -513,6 +516,17 @@ async function daemon(): Promise<void> {
         await liveSync();
       } catch (e) {
         log({ event: 'live_sync_error', error: String((e as Error).message).slice(0, 200) });
+      }
+    }
+    if (Date.now() >= nextTrending) {
+      nextTrending = Date.now() + 30 * 60_000;
+      const url = dbUrl();
+      if (url) {
+        try {
+          writeTrending(dir, await buildTrending(url, Date.now(), watchedPairs(readJson(`${dir}/vote-charts.json`))));
+        } catch (e) {
+          log({ event: 'trending_error', error: String((e as Error).message).slice(0, 200) });
+        }
       }
     }
     if (Date.now() >= nextLab) {

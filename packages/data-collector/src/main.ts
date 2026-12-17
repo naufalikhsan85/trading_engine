@@ -17,6 +17,7 @@ import { IndodaxPollSource } from './indodax/pollSource.js';
 import { IndodaxRest } from './indodax/rest.js';
 import { loadSeriesBounds, runBackfill, type BackfillJob } from './backfillRunner.js';
 import { loadFundingLatest, runWideDaily, wideDailyDue } from './wideDaily.js';
+import { runTrendingOnce } from './trending.js';
 
 const HOUR = 3_600_000;
 
@@ -197,6 +198,18 @@ async function main(): Promise<void> {
     };
     setTimeout(() => void wide(), 3 * 60_000);
     timers.push(setInterval(() => void wide(), 10 * 60_000));
+  }
+
+  if (cfg.trending) {
+    // Public "what is trending" snapshot every 6 h (1 h after a refusal); information only.
+    let trendingTimer: NodeJS.Timeout | undefined;
+    const trendingTick = async () => {
+      if (stopped) return;
+      const wait = await runTrendingOnce(db, log);
+      if (!stopped) trendingTimer = setTimeout(() => void trendingTick(), wait);
+    };
+    setTimeout(() => void trendingTick(), 90_000);
+    stoppers.push(() => clearTimeout(trendingTimer));
   }
 
   timers.push(

@@ -1,6 +1,7 @@
 import { smaArr, voteIndicators, VOTE_DEFAULTS, type VoteBar } from '@algo/strategy';
 import { buildFills, type Fill } from './panels.js';
 import { badge, barDate, coin, esc, price, shell, table, wib, type Tone } from './ui.js';
+import { renderTrending, watchedPairs, type TrendingFile } from './trending.js';
 import type { PaperState, TickReport } from './state.js';
 
 /**
@@ -317,7 +318,7 @@ const CHART_CSS = `
 `;
 
 /** Full page: legend, summary table and one chart per pair. Static (no script); the data changes once a day. */
-export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, now: number): string {
+export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, now: number, trend: TrendingFile | null = null): string {
   const rep = lastVoteReport(st);
   const fills = st ? buildFills(st).fills : [];
   let body: string;
@@ -355,6 +356,7 @@ export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, no
 <nav class="jump" aria-label="Lompat ke grafik">${c.pairs.map((p) => `<a href="#${esc(p.symbol)}">${esc(pairName(p.symbol))}</a>`).join('')}</nav></section>
 ${charts}`;
   }
+  body += renderTrending(trend, watchedPairs(c));
   body += `<footer>Grafik Strategi Vote: ${c ? `dibuat ${esc(wib(c.builtAt))}` : 'belum dibuat'}. Halaman dibuat ${esc(wib(now))}.</footer>`;
   return shell({ title: 'Grafik', page: 'charts', body, extraCss: CHART_CSS });
 }
