@@ -1,0 +1,94 @@
+<%- include('partials/head', { title: 'Trade History' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">
+    Closed Positions
+    <% if (paperMode) { %>
+      <span class="badge bg-info align-middle">Paper</span>
+    <% } else { %>
+      <span class="badge bg-danger align-middle">Live</span>
+    <% } %>
+  </h1>
+  <% if (trades.length === 0) { %>
+    <p class="text-muted">No closed positions yet.</p>
+  <% } else { %>
+    <div class="table-responsive mb-5">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th>Exchange</th>
+            <th>Symbol</th>
+            <th>Entry Price</th>
+            <th>Exit Price</th>
+            <th>Quantity</th>
+            <th>Value</th>
+            <th>Realized PnL</th>
+            <th>Scores (Opp / Safety / Conf)</th>
+            <th>Reasons</th>
+            <th>Closed At</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% trades.forEach((t) => { %>
+            <tr>
+              <td><%= t.position.exchange %></td>
+              <td><%= t.position.symbol %></td>
+              <td><%= t.position.entryPrice %></td>
+              <td><%= t.position.exitPrice %></td>
+              <td><%= t.position.quantity %></td>
+              <td><%= t.notional %> <span class="text-muted"><%= t.quoteAsset %></span></td>
+              <td class="<%= Number(t.position.realizedPnl) >= 0 ? 'text-success' : 'text-danger' %>"><%= t.position.realizedPnl %> <span class="text-muted"><%= t.quoteAsset %></span></td>
+              <% if (t.journal) { %>
+                <td><%= t.journal.opportunityScore %> / <%= t.journal.safetyScore %> / <%= t.journal.confidenceScore %></td>
+                <td><%= (t.journal.reasonJson && t.journal.reasonJson.reasons || []).join(', ') %></td>
+              <% } else { %>
+                <td>-</td>
+                <td>-</td>
+              <% } %>
+              <td><%= t.position.closedAt ? t.position.closedAt.toISOString() : '-' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+
+  <h1 class="h3 mb-4">Recent Orders</h1>
+  <% if (orders.length === 0) { %>
+    <p class="text-muted">No orders yet.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th>Exchange</th>
+            <th>Symbol</th>
+            <th>Side</th>
+            <th>Status</th>
+            <th>Price</th>
+            <th>Quantity</th>
+            <th>Value</th>
+            <th>Filled</th>
+            <th>Created At</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% orders.forEach((o) => { %>
+            <tr>
+              <td><%= o.order.exchange %></td>
+              <td><%= o.order.symbol %></td>
+              <td><%= o.order.side %></td>
+              <td><span class="badge bg-secondary"><%= o.order.status %></span></td>
+              <td><%= o.order.price %></td>
+              <td><%= o.order.quantity %></td>
+              <td><%= o.notional %> <span class="text-muted"><%= o.quoteAsset %></span></td>
+              <td><%= o.order.filledQuantity %></td>
+              <td><%= o.order.createdAt.toISOString() %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

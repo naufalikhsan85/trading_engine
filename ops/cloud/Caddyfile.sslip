@@ -1,0 +1,18 @@
+# Shared public IP with the provider's "Domain" forwarding: once the name is added in the VPS panel (Domain), ports
+# 80/443 for that name reach this VPS, so Let's Encrypt validates the usual way (HTTP-01 / TLS-ALPN-01).
+# .env: DOMAIN=<name> (e.g. 217-217-46-181.sslip.io), PUBLIC_IP=<server ip> for the self-signed fallback on the raw IP.
+{
+	default_sni {$PUBLIC_IP}
+}
+
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy dashboard:8080
+}
+
+# fallback when the name does not resolve: https://<ip>:8443 (self-signed, browser warning)
+https://{$PUBLIC_IP} {
+	tls internal
+	encode gzip
+	reverse_proxy dashboard:8080
+}

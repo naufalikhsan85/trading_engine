@@ -1,0 +1,95 @@
+# PAPER ONLY stack for a single cloud VM (Ubuntu + Docker). No exchange keys anywhere.
+# Usage: copy .env.example to .env, fill it, then: docker compose up -d --build
+name: algo
+# Storage-frugal: every service rotates its logs (10 MB x 3) and Postgres caps its WAL.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: algo_trading
+      POSTGRES_USER: algo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_wal_size=256MB", "-c", "min_wal_size=64MB",
+              "-c", "wal_compression=on", "-c", "synchronous_commit=off", "-c", "log_min_duration_statement=5000"]
+    logging: *logging
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U algo -d algo_trading"]
+      interval: 15s
+    # no ports published: reachable only inside the compose network
+
+  collector:
+    build: { context: ../.., dockerfile: packages/data-collector/Dockerfile }
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    env_file: collector.env
+    environment:
+      DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  paper:
+    build: { context: ../.., dockerfile: packages/paper/Dockerfile }
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
+      # V2 keeps its own universe (the live-collected pairs); the vote lane ranks the whole market point-in-time.
+      PAPER_V2_UNIVERSE: btc_idr,eth_idr,xrp_idr,sol_idr,bnb_idr,doge_idr,ada_idr,hype_idr,sui_idr,link_idr,near_idr,hbar_idr,ondo_idr,ena_idr,qnt_idr,strk_idr,pepe_idr,shib_idr,bome_idr,pengu_idr,fartcoin_idr,aster_idr,blur_idr,portal_idr,neon_idr
+      PAPER_VOTE_CAPITAL: "10000000"
+      PAPER_VOTE_MINUTE: "45"
+      # Live SHADOW mode (read-only): set both in .env to read the real Indodax account. View permission only,
+      # never withdraw. This service only: the dashboard never gets the key.
+      INDODAX_API_KEY: ${INDODAX_API_KEY:-}
+      INDODAX_API_SECRET: ${INDODAX_API_SECRET:-}
+      LIVE_SHADOW_LANES: ${LIVE_SHADOW_LANES:-vote}
+    volumes: [paperdata:/data, ctl:/ctl]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  dashboard:
+    build: { context: ../.., dockerfile: packages/paper/Dockerfile }
+    restart: unless-stopped
+    logging: *logging
+    command: ["../../node_modules/.bin/tsx", "src/cli.ts", "serve"]
+    environment:
+      PORT: "8080"
+      DASH_USER: ${DASH_USER:-ops}
+      DASH_PASS_SHA256: ${DASH_PASS_SHA256:?set DASH_PASS_SHA256}
+    volumes: [paperdata:/data:ro, ctl:/ctl]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    expose: ["8080"]
+
+  caddy:
+    # official caddy:2-alpine plus the DuckDNS DNS provider (see caddy/Dockerfile)
+    build: { context: ./caddy }
+    image: algo-caddy:duckdns
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [dashboard]
+    ports: ["80:80", "443:443", "8443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN (or the server IP with CADDYFILE=Caddyfile.ip)}
+      # only used by Caddyfile.duckdns (DNS-01 challenge); keep it in .env, never in git
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
+      # only used by Caddyfile.sslip (self-signed fallback site on the raw IP)
+      PUBLIC_IP: ${PUBLIC_IP:-}
+    volumes:
+      - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+
+volumes: { pgdata: {}, paperdata: {}, ctl: {}, caddydata: {} }

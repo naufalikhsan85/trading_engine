@@ -1,0 +1,14 @@
+{
+  "name": "@algo/executor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stage 3: IDR portfolio ledger + deterministic risk engine (30% IDR reserve, 70% crypto cap). No exchange connectivity yet; the Indodax adapter is a later slice and needs approval + keys.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@algo/contracts": "*",
+    "decimal.js": "^10.4.3"
+  }
+}

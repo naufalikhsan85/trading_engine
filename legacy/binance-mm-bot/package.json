@@ -1,0 +1,31 @@
+{
+  "name": "binance-mm-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --max-old-space-size=192 dist/main.js",
+    "dev": "tsx src/main.ts",
+    "test:indodax": "tsx scripts/test-indodax.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "binance": "^3.5.5",
+    "decimal.js": "^10.4.3",
+    "pg": "^8.13.1",
+    "zod": "^3.24.1",
+    "pino": "^9.5.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "tsx": "^4.19.2",
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "vitest": "^2.1.8"
+  }
+}

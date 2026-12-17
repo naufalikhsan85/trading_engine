@@ -1,0 +1,23 @@
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <% if (typeof autoRefresh !== 'undefined' && autoRefresh) { %>
+    <script>
+      // Near-realtime: soft-refresh the main content periodically without a jarring full reload.
+      (function () {
+        var intervalMs = <%= typeof autoRefreshMs !== 'undefined' ? autoRefreshMs : 5000 %>;
+        setInterval(function () {
+          if (document.hidden) return;
+          fetch(window.location.href, { headers: { 'X-Requested-With': 'fetch' } })
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+              var doc = new DOMParser().parseFromString(html, 'text/html');
+              var next = doc.querySelector('.container');
+              var cur = document.querySelector('.container');
+              if (next && cur) cur.innerHTML = next.innerHTML;
+            })
+            .catch(function () {});
+        }, intervalMs);
+      })();
+    </script>
+    <% } %>
+  </body>
+</html>

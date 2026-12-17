@@ -1,0 +1,28 @@
+{
+  "name": "algorithmic-trading",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @algo/contracts && npm run build -w @algo/data-collector",
+    "typecheck": "npm run build -w @algo/contracts && npm run typecheck -w @algo/data-collector",
+    "test": "vitest run",
+    "collector:migrate": "npm run db:migrate -w @algo/data-collector",
+    "collector:dev": "npm run dev -w @algo/data-collector",
+    "collector:start": "npm run start -w @algo/data-collector"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.7",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.19.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

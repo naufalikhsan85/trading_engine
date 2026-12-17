@@ -1,0 +1,109 @@
+<%- include('partials/head', { title: 'Dashboard' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">
+    Dashboard
+    <% if (paperMode) { %>
+      <span class="badge bg-info align-middle">Paper Trading</span>
+    <% } else { %>
+      <span class="badge bg-danger align-middle">Live Trading</span>
+    <% } %>
+  </h1>
+  <div class="row g-3">
+    <div class="col-md-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="card-subtitle text-muted">Total Equity</h6>
+          <p class="card-text h4"><%= totalEquity ? totalEquity : '-' %></p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="card-subtitle text-muted">Open Positions</h6>
+          <p class="card-text h4"><%= openPositionsCount %></p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="card-subtitle text-muted">Realized PnL (Today)</h6>
+          <p class="card-text h4 <%= Number(realizedPnlToday) > 0 ? 'text-success' : (Number(realizedPnlToday) < 0 ? 'text-danger' : '') %>">
+            <%= realizedPnlToday %>
+          </p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="card-subtitle text-muted">Bot Status</h6>
+          <% if (isPaused) { %>
+            <p class="card-text h4 text-danger">Paused</p>
+            <p class="card-text text-muted small"><%= pauseReason %></p>
+          <% } else { %>
+            <p class="card-text h4 text-success">Running</p>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="row g-3 mt-1">
+    <div class="col-md-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="card-subtitle text-muted">Closed Positions</h6>
+          <p class="card-text h4"><%= closedPositionsCount %></p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <h2 class="h4 mt-5 mb-3">Recent Trades</h2>
+  <% if (recentTrades.length === 0) { %>
+    <p class="text-muted">No closed trades yet.</p>
+  <% } else { %>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th>Exchange</th>
+            <th>Symbol</th>
+            <th>Entry</th>
+            <th>Exit</th>
+            <th>Quantity</th>
+            <th>Value</th>
+            <th>Realized PnL</th>
+            <th>Closed At</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% recentTrades.forEach((t) => { %>
+            <tr>
+              <td><%= t.position.exchange %></td>
+              <td><%= t.position.symbol %></td>
+              <td><%= t.position.entryPrice %></td>
+              <td><%= t.position.exitPrice %></td>
+              <td><%= t.position.quantity %></td>
+              <td><%= t.notional %> <span class="text-muted"><%= t.quoteAsset %></span></td>
+              <td class="<%= Number(t.position.realizedPnl) >= 0 ? 'text-success' : 'text-danger' %>">
+                <%= t.realizedPnl %> <span class="text-muted"><%= t.quoteAsset %></span>
+              </td>
+              <td><%= t.position.closedAt ? t.position.closedAt.toISOString() : '-' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+
+  <% if (paperMode) { %>
+    <p class="text-muted mt-4">
+      The bot is running in <strong>Paper Trading</strong> mode: positions and PnL above are
+      simulated using live market prices but no real orders are placed. Switch modes in
+      <a href="/settings">Settings</a>.
+    </p>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

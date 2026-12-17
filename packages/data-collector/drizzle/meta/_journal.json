@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796786387633,
+      "tag": "0000_futuristic_omega_flight",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796788599691,
+      "tag": "0001_fine_husk",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796891087352,
+      "tag": "0002_funding_rates",
+      "breakpoints": true
+    }
+  ]
+}

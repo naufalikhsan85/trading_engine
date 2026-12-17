@@ -1,0 +1,131 @@
+<%- include('partials/head', { title: 'Risk Status' }) %>
+<%- include('partials/nav', { navItems: navItems, activeNav: activeNav }) %>
+<div class="container">
+  <h1 class="h3 mb-4">Risk Status</h1>
+
+  <div class="row mb-4">
+    <div class="col-md-3">
+      <div class="card"><div class="card-body">
+        <div class="text-muted small">Bot State</div>
+        <div class="h4">
+          <% if (botState.killSwitchTriggered) { %>
+            <span class="badge bg-dark">KILL SWITCH</span>
+          <% } else if (botState.isPaused) { %>
+            <span class="badge bg-danger">PAUSED</span>
+          <% } else { %>
+            <span class="badge bg-success">RUNNING</span>
+          <% } %>
+        </div>
+        <% if (botState.pauseReason) { %>
+          <div class="text-muted small mt-1"><%= botState.pauseReason %></div>
+        <% } %>
+      </div></div>
+    </div>
+    <div class="col-md-3">
+      <div class="card"><div class="card-body">
+        <div class="text-muted small">Consecutive Losses</div>
+        <div class="h4"><%= botState.consecutiveLosses %></div>
+      </div></div>
+    </div>
+    <div class="col-md-3">
+      <div class="card"><div class="card-body">
+        <div class="text-muted small">Active Exposure</div>
+        <div class="h4"><%= exposure.activeExposurePct.toFixed(2) %>% / <%= exposure.openPositions %> of <%= exposure.maxOpenPositions %> positions</div>
+      </div></div>
+    </div>
+    <div class="col-md-3">
+      <div class="card"><div class="card-body">
+        <div class="text-muted small">Equity (USDT)</div>
+        <div class="h4"><%= exposure.equity.toFixed(2) %></div>
+      </div></div>
+    </div>
+  </div>
+
+  <% if (exposure.violations.length > 0) { %>
+    <div class="alert alert-warning">
+      <strong>Exposure violations:</strong>
+      <ul class="mb-0">
+        <% exposure.violations.forEach((v) => { %>
+          <li><%= v %></li>
+        <% }) %>
+      </ul>
+    </div>
+  <% } %>
+
+  <h2 class="h5 mb-3">Per-Pair Exposure</h2>
+  <div class="table-responsive mb-4">
+    <table class="table table-sm table-striped align-middle">
+      <thead><tr><th>Pair</th><th>Exposure %</th></tr></thead>
+      <tbody>
+        <% Object.entries(exposure.pairExposurePct).forEach(([pair, pct]) => { %>
+          <tr><td><%= pair %></td><td><%= pct.toFixed(2) %>%</td></tr>
+        <% }) %>
+        <% if (Object.keys(exposure.pairExposurePct).length === 0) { %>
+          <tr><td colspan="2" class="text-muted">No open positions.</td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="h5 mb-3">Daily PnL (recent)</h2>
+  <div class="table-responsive mb-4">
+    <table class="table table-sm table-striped align-middle">
+      <thead><tr><th>Date</th><th>Equity</th><th>Realized</th><th>Unrealized</th><th>Return %</th></tr></thead>
+      <tbody>
+        <% dailyPnl.forEach((row) => { %>
+          <tr>
+            <td><%= row.date %></td>
+            <td><%= row.equity %></td>
+            <td><%= row.realizedPnl %></td>
+            <td><%= row.unrealizedPnl %></td>
+            <td><%= row.returnPct %>%</td>
+          </tr>
+        <% }) %>
+        <% if (dailyPnl.length === 0) { %>
+          <tr><td colspan="5" class="text-muted">No data yet.</td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="h5 mb-3">Monthly PnL</h2>
+  <div class="table-responsive mb-4">
+    <% if (monthlyPnl) { %>
+      <table class="table table-sm table-striped align-middle">
+        <thead><tr><th>Year</th><th>Month</th><th>Realized</th><th>Return %</th><th>Drawdown %</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><%= monthlyPnl.year %></td>
+            <td><%= monthlyPnl.month %></td>
+            <td><%= monthlyPnl.realizedPnl %></td>
+            <td><%= monthlyPnl.returnPct %>%</td>
+            <td><%= monthlyPnl.drawdownPct %>%</td>
+          </tr>
+        </tbody>
+      </table>
+    <% } else { %>
+      <p class="text-muted">No data yet.</p>
+    <% } %>
+  </div>
+
+  <h2 class="h5 mb-3">Recent System Events</h2>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped align-middle">
+      <thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr></thead>
+      <tbody>
+        <% recentEvents.forEach((event) => { %>
+          <tr>
+            <td><%= event.createdAt.toISOString() %></td>
+            <td><%= event.level %></td>
+            <td><%= event.source %></td>
+            <td><%= event.message %></td>
+          </tr>
+        <% }) %>
+        <% if (recentEvents.length === 0) { %>
+          <tr><td colspan="4" class="text-muted">No events yet.</td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('partials/footer') %>

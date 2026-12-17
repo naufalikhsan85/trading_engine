@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@algo/contracts": ["../contracts/src/index.ts"],
+      "@algo/strategy": ["../strategy/src/index.ts"],
+      "@algo/executor": ["../executor/src/index.ts"]
+    },
+    "moduleResolution": "Bundler",
+    "module": "ESNext",
+    "allowImportingTsExtensions": false
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

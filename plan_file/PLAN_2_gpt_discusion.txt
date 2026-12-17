@@ -1,0 +1,669 @@
+# Adaptive Opportunity Hunter (AOH)
+
+Version: 1.0
+
+---
+
+# Executive Summary
+
+Adaptive Opportunity Hunter (AOH) adalah bot trading multi-exchange yang berfokus pada pencarian peluang terbaik secara dinamis berdasarkan peluang profit dan tingkat risiko.
+
+Bot tidak melakukan arbitrase.
+
+Bot tidak terikat pada satu pair.
+
+Bot tidak harus selalu trading.
+
+Bot hanya melakukan trading jika terdapat peluang yang memenuhi kriteria profitabilitas dan keamanan.
+
+Target utama:
+
+* Mengalahkan return deposito
+* Menjaga modal
+* Menghasilkan cashflow bulanan
+* Meminimalkan drawdown
+* Dapat berjalan otomatis 24/7
+
+---
+
+# Objectives
+
+## Primary
+
+* Return 3% - 6% per bulan
+* Drawdown maksimum 5%
+* Profit bersih lebih besar dari biaya VPS
+
+## Secondary
+
+* Membangun engine yang dapat berkembang
+* Mengumpulkan dataset trading
+* Menjadi fondasi optimasi berbasis data
+
+---
+
+# Non Goals
+
+AOH tidak dirancang untuk:
+
+* High Frequency Trading
+* Futures Trading
+* Leverage Trading
+* Arbitrase antar exchange
+* Prediksi harga menggunakan AI
+* Scalping taker fee
+
+---
+
+# High Level Architecture
+
+```text
+Exchange Adapters
+        │
+        ▼
+Market Scanner
+        │
+        ▼
+Opportunity Engine
+        │
+        ▼
+Safety Engine
+        │
+        ▼
+Capital Allocator
+        │
+        ▼
+Execution Engine
+        │
+        ▼
+Risk Manager
+        │
+        ▼
+Ledger & Analytics
+```
+
+---
+
+# Supported Exchanges
+
+Phase 1
+
+* Binance Spot
+
+Phase 2
+
+* Indodax
+
+Exchange harus bersifat plug-and-play.
+
+Strategy layer tidak boleh mengetahui exchange yang digunakan.
+
+---
+
+# Trading Philosophy
+
+Bot tidak menjawab:
+
+"Pair apa yang bagus?"
+
+Bot menjawab:
+
+"Di mana peluang terbaik sekarang?"
+
+---
+
+# Opportunity Lifecycle
+
+```text
+Scan Market
+    ↓
+Find Candidate
+    ↓
+Calculate Opportunity Score
+    ↓
+Calculate Safety Score
+    ↓
+Rank Opportunities
+    ↓
+Allocate Capital
+    ↓
+Execute Trade
+    ↓
+Manage Position
+    ↓
+Exit Position
+    ↓
+Repeat
+```
+
+---
+
+# High Level Components
+
+## Market Scanner
+
+Tugas:
+
+* Mengambil market data
+* Mengumpulkan orderbook
+* Mengumpulkan volume
+* Mengumpulkan volatility
+
+Output:
+
+Market Snapshot
+
+---
+
+## Opportunity Engine
+
+Tugas:
+
+Menghitung potensi profit.
+
+Output:
+
+Opportunity Score
+
+---
+
+## Safety Engine
+
+Tugas:
+
+Mengukur risiko.
+
+Output:
+
+Safety Score
+
+---
+
+## Capital Allocator
+
+Tugas:
+
+Menentukan:
+
+* apakah trade dilakukan
+* berapa modal digunakan
+
+---
+
+## Execution Engine
+
+Tugas:
+
+* Place order
+* Cancel order
+* Manage order
+
+---
+
+## Risk Manager
+
+Tugas:
+
+* Stop loss
+* Exposure limit
+* Kill switch
+
+---
+
+## Ledger
+
+Tugas:
+
+* Mencatat seluruh aktivitas
+* Menghitung profit
+* Menyimpan dataset
+
+---
+
+# Low Level Design
+
+## Market Scanner
+
+Frequency:
+
+5-10 detik
+
+Data:
+
+* Best Bid
+* Best Ask
+* Spread
+* Mid Price
+* Volume 24H
+* Trade Count
+* Volatility
+* Orderbook Depth
+
+Output:
+
+```typescript
+interface MarketSnapshot {
+  exchange: string;
+  symbol: string;
+  bid: number;
+  ask: number;
+  spread: number;
+  volume24h: number;
+  volatility: number;
+  timestamp: number;
+}
+```
+
+---
+
+## Opportunity Engine
+
+Input:
+
+MarketSnapshot
+
+Output:
+
+```typescript
+interface Opportunity {
+  exchange: string;
+  symbol: string;
+  opportunityScore: number;
+}
+```
+
+Formula V1:
+
+```text
+spreadScore
++
+volatilityScore
++
+volumeScore
++
+liquidityScore
++
+fillProbability
+```
+
+Minus:
+
+```text
+feePenalty
+inventoryPenalty
+```
+
+---
+
+## Safety Engine
+
+Input:
+
+MarketSnapshot
+
+Output:
+
+```typescript
+interface SafetyScore {
+  symbol: string;
+  score: number;
+}
+```
+
+Factors:
+
+Positive:
+
+* Liquidity
+* Market Cap
+* Orderbook Depth
+* Volume Stability
+
+Negative:
+
+* Spread Anomaly
+* Thin Liquidity
+* Extreme Volatility
+* Pump Risk
+
+---
+
+## Final Ranking Engine
+
+Formula:
+
+```text
+Final Score
+
+=
+Opportunity Score
+×
+Safety Score
+```
+
+Output:
+
+```typescript
+interface RankedOpportunity {
+  exchange: string;
+  symbol: string;
+  finalScore: number;
+}
+```
+
+Example:
+
+```text
+SOLUSDT 92
+DOGEUSDT 85
+BTCUSDT 80
+XRPUSDT 78
+```
+
+---
+
+## Capital Allocator
+
+Input:
+
+RankedOpportunity
+
+Output:
+
+Position Size
+
+Rules:
+
+* Minimum trade size
+* Maximum trade size
+* Active capital limit
+
+Example:
+
+```text
+Total Capital = 20M
+
+Active Capital = 10M
+
+Top Opportunity = 70%
+
+Second Opportunity = 20%
+
+Third Opportunity = 10%
+```
+
+---
+
+## Execution Engine
+
+Allowed:
+
+* LIMIT
+* LIMIT_MAKER
+
+Avoid:
+
+* MARKET BUY
+* MARKET SELL
+
+except emergency exit.
+
+Workflow:
+
+```text
+Select Opportunity
+↓
+Place Entry
+↓
+Wait Fill
+↓
+Place Exit
+↓
+Monitor
+↓
+Close Position
+```
+
+---
+
+## Position Manager
+
+State:
+
+```typescript
+enum PositionStatus {
+  OPEN,
+  PARTIAL,
+  FILLED,
+  EXITING,
+  CLOSED
+}
+```
+
+Track:
+
+* Entry Price
+* Current Price
+* Holding Time
+* Unrealized PnL
+* Realized PnL
+
+---
+
+## Risk Manager
+
+### Daily Stop Loss
+
+1%
+
+### Weekly Stop Loss
+
+3%
+
+### Monthly Stop Loss
+
+5%
+
+### Max Exposure
+
+Per pair:
+
+25%
+
+### Max Active Exposure
+
+50%
+
+### Position Timeout
+
+Soft:
+
+4 jam
+
+Hard:
+
+24 jam
+
+---
+
+## Kill Switch
+
+Triggered if:
+
+* Drawdown exceeded
+* Exchange unavailable
+* Balance mismatch
+* Database failure
+* Order reconciliation failure
+
+Action:
+
+```text
+Cancel Orders
+Close Positions
+Disable Trading
+Send Alert
+```
+
+---
+
+# Database
+
+Tables
+
+```text
+orders
+fills
+positions
+market_snapshots
+opportunities
+daily_pnl
+monthly_pnl
+system_events
+```
+
+---
+
+# Monitoring
+
+Metrics
+
+Trading
+
+* Net PnL
+* Gross PnL
+* Win Rate
+* Fill Rate
+* Average Holding Time
+
+Risk
+
+* Drawdown
+* Exposure
+* Inventory
+
+System
+
+* API Latency
+* Websocket Status
+* Error Count
+
+---
+
+# Technical Stack
+
+Language
+
+TypeScript
+
+Runtime
+
+NodeJS 20+
+
+Database
+
+PostgreSQL
+
+Deployment
+
+Docker
+
+Logging
+
+Pino
+
+Validation
+
+Zod
+
+Math
+
+Decimal.js
+
+---
+
+# Development Roadmap
+
+Phase 1
+
+Core Infrastructure
+
+* Config
+* Logger
+* PostgreSQL
+* Docker
+
+Phase 2
+
+Binance Adapter
+
+* REST
+* Websocket
+
+Phase 3
+
+Scanner
+
+* Market Data
+* Ranking
+
+Phase 4
+
+Opportunity Engine
+
+* Scoring
+* Ranking
+
+Phase 5
+
+Execution Engine
+
+* Entry
+* Exit
+
+Phase 6
+
+Risk Manager
+
+* Exposure
+* Kill Switch
+
+Phase 7
+
+Paper Trading
+
+2-4 weeks
+
+Phase 8
+
+Live Trading
+
+Small Capital
+
+Phase 9
+
+Indodax Adapter
+
+Phase 10
+
+Optimization
+
+* Better Scoring
+* Better Ranking
+* ML Advisor
+
+---
+
+# Definition of Success
+
+AOH dianggap sukses apabila:
+
+* Return > 3% per bulan
+* Drawdown < 5%
+* Profit > biaya VPS
+* Stabil selama 90 hari
+* Tidak mengalami incident kritis
+* Dapat memilih peluang terbaik secara otomatis
+
+```
+```

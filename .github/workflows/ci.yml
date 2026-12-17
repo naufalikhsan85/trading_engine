@@ -1,0 +1,61 @@
+name: CI
+
+# Every push and pull request: typecheck, the test suite, and a build of each Docker image the VPS runs.
+# Nothing here needs a secret, a database or network access to an exchange.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build shared packages
+        run: npm run build -w @algo/contracts && npm run build -w @algo/strategy
+      - name: Typecheck
+        run: npm run typecheck --workspaces --if-present
+      - name: Tests
+        run: npm test
+
+  docker:
+    name: Docker image (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: collector
+            dockerfile: packages/data-collector/Dockerfile
+            context: .
+          - name: paper and dashboard
+            dockerfile: packages/paper/Dockerfile
+            context: .
+          - name: caddy
+            dockerfile: ops/cloud/caddy/Dockerfile
+            context: ops/cloud/caddy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          CONTEXT: ${{ matrix.context }}
+        run: docker build --pull -f "$DOCKERFILE" "$CONTEXT"
