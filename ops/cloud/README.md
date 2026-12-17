@@ -11,7 +11,7 @@ Firewall: allow 22 (your IP only), 80, 443. Do NOT publish 5432 or 8080.
    or copy the existing file into the `paperdata` volume to continue the current account.
 6. Database migrations (first deploy and after a schema change, e.g. `md_funding_rates`):
    `docker compose run --rm collector node packages/data-collector/dist/migrate.js`
-7. Open `https://<DOMAIN>` and log in. Check `docker compose ps` (all healthy) and `docker compose logs paper`.
+7. Open `https://<DOMAIN>` and sign in on the login page (`DASH_USER` + the password; the session lasts 7 days, renewed while in use; Keluar in the header signs out; 5 wrong passwords lock that address for 10 minutes; changing the password signs everyone out). Scripts can still use HTTP Basic (`curl -u`). Check `docker compose ps` (all healthy) and `docker compose logs paper`.
 
 Caveat: Indodax returned HTTP 403 from the local VM earlier for history_v2; some cloud IP ranges may be blocked too.
 Pick a provider and verify with `curl -s -o /dev/null -w '%{http_code}' https://indodax.com/api/summaries` before relying on it. Do not bypass blocks.

@@ -85,7 +85,7 @@ export function shell(o: { title: string; page: Page; body: string; nav?: boolea
 </head>
 <body>
 <div class="wrap">
-<header class="appbar"><div class="brand">Paper trading Indodax <span class="sim">simulasi</span></div>${nav}</header>
+<header class="appbar"><div class="brand">Paper trading Indodax <span class="sim">simulasi</span></div>${nav}${o.nav === false ? '' : '<form class="out" method="post" action="/logout"><button type="submit">Keluar</button></form>'}</header>
 <main id="app">${o.body}</main>
 </div>
 ${o.script && o.nonce ? `<script nonce="${esc(o.nonce)}">${o.script}</script>` : ''}
@@ -105,6 +105,9 @@ a{color:var(--accent)}a:focus-visible,button:focus-visible,summary:focus-visible
 .appbar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:4px 24px;border-bottom:1px solid var(--rule);padding-top:14px}
 .brand{font-weight:650;font-size:16px;padding:6px 0 12px}.sim{font-weight:500;font-size:12.5px;color:var(--wait);background:var(--wait-bg);border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:1px}
 .tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin-bottom:-1px}
+.appbar .tabs{margin-left:auto}
+.out{margin:0 0 9px}.out button{font:inherit;font-size:14px;color:var(--pencil);background:none;border:1px solid var(--rule);border-radius:6px;padding:3px 11px;cursor:pointer}
+.out button:hover{color:var(--ink);border-color:var(--pencil)}
 .tabs a{display:flex;align-items:center;min-height:44px;padding:0 12px;color:var(--pencil);text-decoration:none;font-weight:550;white-space:nowrap;border-bottom:2px solid transparent}
 .tabs a:hover{color:var(--ink)}.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent)}
 main{display:block}
@@ -155,7 +158,7 @@ details{margin-top:12px}summary{cursor:pointer;color:var(--accent);font-weight:5
 dialog{border:1px solid var(--rule);border-radius:12px;background:var(--sheet);color:var(--ink);padding:20px;max-width:400px}dialog::backdrop{background:rgba(10,14,20,.5)}
 footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--rule);color:var(--pencil);font-size:13px;max-width:80ch}
 @media (max-width:680px){
-.wrap{padding:0 14px 40px}.brand{padding-bottom:4px}.tabs{width:100%;justify-content:space-between;gap:0}.tabs a{padding:0 4px;font-size:15px}
+.wrap{padding:0 14px 40px}.brand{padding-bottom:4px}.out{order:1;margin:0 0 4px auto;align-self:center}.appbar .tabs{order:2}.tabs{width:100%;justify-content:space-between;gap:0}.tabs a{padding:0 4px;font-size:15px}
 .state{font-size:26px}.why{font-size:16px}
 .facts{grid-template-columns:1fr 1fr}.facts>div:nth-child(3){border-left:0;padding-left:0}.facts>div:nth-child(n+3){border-top:1px solid var(--rule)}
 table.t thead{display:none}table.t,table.t tbody,table.t tr,table.t td{display:block}

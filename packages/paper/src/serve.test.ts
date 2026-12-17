@@ -5,7 +5,8 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, describe, expect, it } from 'vitest';
 import { readControl } from './control.js';
-import { checkBasic, controlRequestAllowed, startServer } from './serve.js';
+import { SESSION_COOKIE, checkBasic, controlRequestAllowed, createSession, sameOrigin, sessionExpiry, startServer } from './serve.js';
+import { safeNext } from './login.js';
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const auth = { user: 'ops', passSha256: sha('s3cret-pass') };
@@ -45,11 +46,19 @@ describe('server', () => {
   const A = { Authorization: hdr('ops', 's3cret-pass') };
   afterAll(() => srv.close());
 
-  it('401 without credentials, 200 with them, CSP nonce + security headers, /healthz open', async () => {
-    expect((await fetch(`${base}/`)).status).toBe(401);
+  it('signed out: pages go to /login (never a browser login box), data gets 401; Basic still works for scripts', async () => {
+    const anon = await fetch(`${base}/`, { redirect: 'manual' });
+    expect(anon.status).toBe(303);
+    expect(anon.headers.get('location')).toBe('/login?next=%2F');
+    expect(anon.headers.get('www-authenticate')).toBeNull();
+    const fr = await fetch(`${base}/fragment`);
+    expect(fr.status).toBe(401);
+    expect(fr.headers.get('www-authenticate')).toBeNull();
     const ok = await fetch(`${base}/`, { headers: A });
     expect(ok.status).toBe(200);
     const html = await ok.text();
+    expect(html).toContain('action="/logout"');
+    expect(ok.headers.get('content-security-policy')).toContain("form-action 'self'");
     expect(html).toContain('Paper trading Indodax');
     expect(html).toContain('Kontrol akun simulasi');
     const nonce = /nonce="([^"]+)"/.exec(html)?.[1];
@@ -63,7 +72,7 @@ describe('server', () => {
     expect(sys.status).toBe(200);
     expect(await sys.text()).toContain('aria-current="page">Sistem');
     expect(await (await fetch(`${base}/fragment?page=system`, { headers: A })).text()).toContain('Catatan kejadian');
-    expect((await fetch(`${base}/system`)).status).toBe(401);
+    expect((await fetch(`${base}/system`, { redirect: 'manual' })).headers.get('location')).toBe('/login?next=%2Fsystem');
     expect((await fetch(`${base}/nope`, { headers: A })).status).toBe(404);
   });
 
@@ -98,10 +107,10 @@ describe('login throttling', () => {
   const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   afterAll(() => srv.close());
 
-  it('anonymous challenges never lock anyone out; only bad credentials count, per forwarded client', async () => {
-    for (let i = 0; i < 12; i++) expect((await fetch(`${base}/`)).status).toBe(401);
+  it('anonymous visits never lock anyone out; only bad credentials count, per forwarded client', async () => {
+    for (let i = 0; i < 12; i++) expect((await fetch(`${base}/`, { redirect: 'manual' })).status).toBe(303);
     expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass') } })).status).toBe(200);
-    for (let i = 0; i < 5; i++) expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 'bad'), 'X-Forwarded-For': '10.0.0.9' } })).status).toBe(401);
+    for (let i = 0; i < 5; i++) expect((await fetch(`${base}/`, { redirect: 'manual', headers: { Authorization: hdr('ops', 'bad'), 'X-Forwarded-For': '10.0.0.9' } })).status).toBe(303);
     expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass'), 'X-Forwarded-For': '10.0.0.9' } })).status).toBe(429);
     // a different client is unaffected
     expect((await fetch(`${base}/`, { headers: { Authorization: hdr('ops', 's3cret-pass'), 'X-Forwarded-For': '10.0.0.10' } })).status).toBe(200);
@@ -155,7 +164,7 @@ describe('second lane', () => {
     expect(await (await fetch(`${base}/fragment?page=v2`, { headers: A })).text()).toContain('V2ONLY');
   });
   it('/charts: behind auth, script-free CSP, placeholder until the daemon wrote the data, then one chart per pair', async () => {
-    expect((await fetch(`${base}/charts`)).status).toBe(401);
+    expect((await fetch(`${base}/charts`, { redirect: 'manual' })).status).toBe(303);
     const r0 = await fetch(`${base}/charts`, { headers: A });
     expect(r0.status).toBe(200);
     expect(r0.headers.get('content-security-policy')).not.toContain('script-src');
@@ -167,5 +176,110 @@ describe('second lane', () => {
     expect(html.match(/<svg class="cs"/g)).toHaveLength(2);
     expect(html).toContain('VOTEONLY');
     expect(html).toContain('aria-current="page">Grafik');
+  });
+});
+
+describe('browser sign-in', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paper-login-'));
+  const ctl = path.join(dir, 'ctl');
+  fs.mkdirSync(ctl);
+  fs.writeFileSync(path.join(dir, 'paper-state.json'), JSON.stringify({ version: 1, ledgerEvents: [{ type: 'deposit', idr: '10000000' }], journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] }));
+  const srv = startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth });
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  afterAll(() => srv.close());
+  const login = (fields: Record<string, string>, headers: Record<string, string> = {}) =>
+    fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(fields).toString() });
+  const cookieOf = (r: Response) => (r.headers.get('set-cookie') ?? '').split(';')[0]!;
+
+  it('the sign-in page is a real form (no script), with the target page carried along', async () => {
+    const r = await fetch(`${base}/login?next=%2Fsystem`);
+    expect(r.status).toBe(200);
+    const html = await r.text();
+    expect(html).toContain('<form method="post" action="/login">');
+    expect(html).toContain('name="next" value="/system"');
+    expect(html).toContain('autocomplete="current-password"');
+    expect(html).not.toContain('<script');
+    expect(r.headers.get('content-security-policy')).toContain("form-action 'self'");
+    expect(r.headers.get('content-security-policy')).not.toContain('script-src');
+  });
+
+  it('right password: a Secure, HttpOnly, SameSite=Strict session cookie and a redirect to the page asked for', async () => {
+    const r = await login({ user: 'ops', pass: 's3cret-pass', next: '/system' });
+    expect(r.status).toBe(303);
+    expect(r.headers.get('location')).toBe('/system');
+    const sc = r.headers.get('set-cookie') ?? '';
+    expect(sc).toMatch(new RegExp(`^${SESSION_COOKIE}=\\d{13}\\.`));
+    for (const attr of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/', 'Max-Age=604800']) expect(sc).toContain(attr);
+    const c = cookieOf(r);
+    expect((await fetch(`${base}/system`, { headers: { Cookie: c } })).status).toBe(200);
+    expect((await fetch(`${base}/fragment`, { headers: { Cookie: c } })).status).toBe(200);
+    // signed in: /login goes straight on
+    expect((await fetch(`${base}/login?next=%2Fvote`, { redirect: 'manual', headers: { Cookie: c } })).headers.get('location')).toBe('/vote');
+  });
+
+  it('wrong password: the form again with a clear message and the name kept; never an open redirect', async () => {
+    const r = await login({ user: 'ops', pass: 'nope', next: '//evil.test/x' }, { 'X-Forwarded-For': '10.1.0.1' });
+    expect(r.status).toBe(401);
+    const html = await r.text();
+    expect(html).toContain('Nama pengguna atau kata sandi salah.');
+    expect(html).toContain('value="ops"');
+    expect(html).toContain('name="next" value="/"');
+    expect(r.headers.get('set-cookie')).toBeNull();
+    expect(safeNext('//evil.test')).toBe('/');
+    expect(safeNext('/\\evil.test')).toBe('/');
+    expect(safeNext('https://evil.test')).toBe('/');
+    expect(safeNext('/logout')).toBe('/');
+    expect(safeNext('/vote')).toBe('/vote');
+    expect(safeNext('/fragment?page=system')).toBe('/fragment?page=system');
+  });
+
+  it('five wrong passwords lock that address for 10 minutes, even for the right one; others are unaffected', async () => {
+    const ip = { 'X-Forwarded-For': '10.2.0.1' };
+    for (let i = 0; i < 4; i++) expect((await login({ user: 'ops', pass: `bad${i}` }, ip)).status).toBe(401);
+    const fifth = await login({ user: 'ops', pass: 'bad4' }, ip);
+    expect(fifth.status).toBe(429);
+    expect(await fifth.text()).toContain('Coba lagi dalam 10 menit');
+    expect((await login({ user: 'ops', pass: 's3cret-pass' }, ip)).status).toBe(429);
+    expect((await login({ user: 'ops', pass: 's3cret-pass' }, { 'X-Forwarded-For': '10.2.0.2' })).status).toBe(303);
+  });
+
+  it('cross-site posts are refused (sign-in and sign-out)', async () => {
+    expect((await login({ user: 'ops', pass: 's3cret-pass' }, { Origin: 'https://evil.test' })).status).toBe(403);
+    expect((await login({ user: 'ops', pass: 's3cret-pass' }, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await fetch(`${base}/logout`, { method: 'POST', redirect: 'manual', headers: { Origin: 'https://evil.test' } })).status).toBe(403);
+    expect((await fetch(`${base}/logout`, { redirect: 'manual' })).status).toBe(405);
+    expect(sameOrigin({ host: 'a.test', origin: 'https://a.test', 'sec-fetch-site': 'same-origin' })).toBe(true);
+    // a withheld origin ("null") passes only when the browser itself says same-origin
+    expect(sameOrigin({ host: 'a.test', origin: 'null', 'sec-fetch-site': 'same-origin' })).toBe(true);
+    expect(sameOrigin({ host: 'a.test', origin: 'null' })).toBe(false);
+    expect(sameOrigin({ host: 'a.test', origin: 'null', 'sec-fetch-site': 'cross-site' })).toBe(false);
+    expect((await login({ user: 'ops', pass: 's3cret-pass' }, { Origin: 'null', 'Sec-Fetch-Site': 'same-origin', 'X-Forwarded-For': '10.3.0.1' })).status).toBe(303);
+    expect(controlRequestAllowed({ 'x-paper-control': '1', 'content-type': 'application/json', host: 'a.test', origin: 'null' })).toBe(true);
+    expect(controlRequestAllowed({ 'x-paper-control': '1', 'content-type': 'application/json', host: 'a.test', origin: 'https://evil.test' })).toBe(false);
+  });
+
+  it('sign out clears the cookie and says so', async () => {
+    const out = await fetch(`${base}/logout`, { method: 'POST', redirect: 'manual', headers: { Origin: base } });
+    expect(out.status).toBe(303);
+    expect(out.headers.get('location')).toBe('/login?out=1');
+    expect(out.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(await (await fetch(`${base}/login?out=1`)).text()).toContain('Anda sudah keluar.');
+  });
+
+  it('forged, expired or other-password sessions are refused; a session in its last days is renewed', async () => {
+    const now = Date.now();
+    const good = createSession(auth, now);
+    expect(sessionExpiry(`${SESSION_COOKIE}=${good}`, auth, now)).toBe(now + 7 * 86_400_000);
+    expect(sessionExpiry(`${SESSION_COOKIE}=${good.slice(0, -2)}xx`, auth, now)).toBeNull();
+    expect(sessionExpiry(`${SESSION_COOKIE}=${createSession(auth, now - 8 * 86_400_000)}`, auth, now)).toBeNull();
+    expect(sessionExpiry(`${SESSION_COOKIE}=${good}`, { user: 'ops', passSha256: sha('changed') }, now)).toBeNull();
+    expect(sessionExpiry(`other=1; ${SESSION_COOKIE}=${good}`, auth, now)).not.toBeNull();
+    expect((await fetch(`${base}/`, { redirect: 'manual', headers: { Cookie: `${SESSION_COOKIE}=${good.slice(0, -2)}xx` } })).status).toBe(303);
+    const old = createSession(auth, now - 5 * 86_400_000);
+    const r = await fetch(`${base}/`, { headers: { Cookie: `${SESSION_COOKIE}=${old}` } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('set-cookie')).toContain('Max-Age=604800');
+    const fresh = await fetch(`${base}/`, { headers: { Cookie: `${SESSION_COOKIE}=${good}` } });
+    expect(fresh.headers.get('set-cookie')).toBeNull();
   });
 });

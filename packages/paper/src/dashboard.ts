@@ -323,10 +323,11 @@ ${control}
 const SCRIPT = `
 const app=document.getElementById('app');const dlg=document.getElementById('confirm');
 const frag='/fragment?page='+(document.body.dataset.page||'v2');
-async function refresh(){try{const r=await fetch(frag,{credentials:'same-origin'});if(r.ok&&!dlg.open)app.innerHTML=await r.text()}catch(e){}}
+const relogin=()=>{location.href='/login?next='+encodeURIComponent(location.pathname)};
+async function refresh(){try{const r=await fetch(frag,{credentials:'same-origin'});if(r.status===401){relogin();return}if(r.ok&&!dlg.open)app.innerHTML=await r.text()}catch(e){}}
 async function act(action){const m=document.getElementById('ctl-msg');if(m)m.textContent='Mengirim…';
 try{const r=await fetch('/api/control',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Paper-Control':'1'},body:JSON.stringify({action})});
-const j=await r.json().catch(()=>({}));await refresh();const m2=document.getElementById('ctl-msg');if(m2)m2.textContent=r.ok?'Permintaan terkirim. Program memprosesnya dalam sekitar 15 detik.':('Gagal: '+(j.error||r.status))}catch(e){if(m)m.textContent='Koneksi gagal, coba lagi.'}}
+if(r.status===401){relogin();return}const j=await r.json().catch(()=>({}));await refresh();const m2=document.getElementById('ctl-msg');if(m2)m2.textContent=r.ok?'Permintaan terkirim. Program memprosesnya dalam sekitar 15 detik.':('Gagal: '+(j.error||r.status))}catch(e){if(m)m.textContent='Koneksi gagal, coba lagi.'}}
 app.addEventListener('click',e=>{const b=e.target.closest('button[data-action]');if(!b||b.disabled)return;const a=b.dataset.action,c=b.dataset.confirm;
 if(!c){act(a);return}document.getElementById('confirm-text').textContent=c;dlg.returnValue='';dlg.dataset.action=a;dlg.showModal()});
 dlg.addEventListener('close',()=>{if(dlg.returnValue==='ok')act(dlg.dataset.action)});
