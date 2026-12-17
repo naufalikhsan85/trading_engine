@@ -1,0 +1,139 @@
+name: Deploy to VPS
+
+# After CI passes on a push to main (and by hand: Actions -> Deploy to VPS -> Run workflow), copy the commit to
+# the VPS and rebuild only the services whose files changed since the commit the VPS last ran.
+#
+# Needs these secrets (repository or environment "production"); until they exist the run only says so:
+#   VPS_HOST          server address
+#   VPS_PORT          SSH port
+#   VPS_USER          SSH user
+#   VPS_SSH_KEY       private key that user accepts
+#   VPS_KNOWN_HOSTS   the server's host key line(s), as `ssh-keyscan -p <port> <host>` prints them
+#
+# Pull requests (also from forks) never reach this workflow: it runs only for pushes to main and by hand.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      services:
+        description: 'Services to rebuild ("auto" = from the changed files; or any of: collector paper dashboard caddy)'
+        required: true
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash # -eo pipefail: a failed ssh inside a pipe fails the step
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Check the deploy secrets
+        id: gate
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          for v in VPS_HOST VPS_PORT VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=Deploy skipped::Secrets not set:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+
+      - name: SSH setup
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host vps
+            HostName $VPS_HOST
+            Port $VPS_PORT
+            User $VPS_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 30
+            ServerAliveInterval 30
+            ServerAliveCountMax 10
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Decide what to rebuild
+        id: plan
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          REQUESTED: ${{ github.event.inputs.services || 'auto' }}
+        run: |
+          prev=$(ssh vps 'cat /opt/algo/.deployed-sha 2>/dev/null || true' < /dev/null | tr -cd '0-9a-f')
+          echo "VPS runs: ${prev:-unknown}; deploying: $SHA"
+          bash ops/cloud/deploy-plan.sh "$prev" "$SHA" > plan.env
+          if [ "$REQUESTED" != auto ]; then
+            if ! printf '%s\n' "$REQUESTED" | grep -Eq '^(collector|paper|dashboard|caddy)( (collector|paper|dashboard|caddy))*$'; then
+              echo "::error::services must be 'auto' or names from: collector paper dashboard caddy"
+              exit 1
+            fi
+            sed -i "s/^SERVICES=.*/SERVICES=\"$REQUESTED\"/" plan.env
+          fi
+          cat plan.env
+          tr -d '"' < plan.env >> "$GITHUB_OUTPUT"
+
+      - name: Copy the source to the VPS
+        if: steps.gate.outputs.ready == 'true'
+        run: git archive --format=tar "$SHA" | ssh vps 'cat > /opt/algo-src.tar'
+
+      - name: Rebuild, restart and wait until healthy
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          SERVICES: ${{ steps.plan.outputs.SERVICES }}
+          MIGRATE: ${{ steps.plan.outputs.MIGRATE }}
+          COMPOSE_CHANGED: ${{ steps.plan.outputs.COMPOSE_CHANGED }}
+          CADDY_RESTART: ${{ steps.plan.outputs.CADDY_RESTART }}
+        run: |
+          ssh vps "tar -xf /opt/algo-src.tar -C /opt/algo && rm -f /opt/algo-src.tar && \
+            SERVICES='$SERVICES' MIGRATE='$MIGRATE' COMPOSE_CHANGED='$COMPOSE_CHANGED' CADDY_RESTART='$CADDY_RESTART' SHA='$SHA' \
+            sh /opt/algo/ops/cloud/deploy.sh" < /dev/null
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

@@ -13,6 +13,19 @@ Firewall: allow 22 (your IP only), 80, 443. Do NOT publish 5432 or 8080.
    `docker compose run --rm collector node packages/data-collector/dist/migrate.js`
 7. Open `https://<DOMAIN>` and sign in on the login page (`DASH_USER` + the password; the session lasts 7 days, renewed while in use; Keluar in the header signs out; 5 wrong passwords lock that address for 10 minutes; changing the password signs everyone out). Scripts can still use HTTP Basic (`curl -u`). Check `docker compose ps` (all healthy) and `docker compose logs paper`.
 
+## CI/CD (GitHub Actions)
+
+- **CI** (`.github/workflows/ci.yml`), on every push to main and every pull request: typecheck, the test suite, and a
+  build of each Docker image (collector, paper/dashboard, caddy). No secrets needed.
+- **Deploy** (`.github/workflows/deploy.yml`), after CI passes on a push to main, or by hand (Actions -> Deploy to
+  VPS -> Run workflow, `services` = `auto` or e.g. `paper dashboard`): copies the commit to `/opt/algo`, then
+  `deploy.sh` rebuilds only the services whose files changed since `/opt/algo/.deployed-sha` (`deploy-plan.sh`
+  decides; schema changes under `drizzle/` also run the migrations), restarts them, waits until they are healthy
+  and records the commit. Only statuses are printed: on a public repository the Actions log is public.
+- Deploy needs the secrets `VPS_HOST`, `VPS_PORT`, `VPS_USER`, `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS`
+  (`ssh-keyscan -p <port> <host>`), as repository secrets or in the environment `production` (where GitHub can also
+  require an approval before each deploy). Without them the run only says which are missing.
+
 Caveat: Indodax returned HTTP 403 from the local VM earlier for history_v2; some cloud IP ranges may be blocked too.
 Pick a provider and verify with `curl -s -o /dev/null -w '%{http_code}' https://indodax.com/api/summaries` before relying on it. Do not bypass blocks.
 
