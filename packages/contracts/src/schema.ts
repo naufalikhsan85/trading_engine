@@ -112,3 +112,21 @@ export const mdFundingRates = pgTable(
   },
   (t) => [primaryKey({ columns: [t.exchange, t.symbol, t.ts] }), index('md_funding_ts_idx').on(t.ts)],
 );
+
+/**
+ * "What is trending" snapshots from public sources (information only, collected to test later whether attention
+ * leads or lags price; nothing here is traded). One row per listed item per snapshot.
+ */
+export const mdTrending = pgTable(
+  'md_trending',
+  {
+    source: text('source').notNull(),
+    ts: ms('ts').notNull(),
+    kind: text('kind').notNull(),
+    rank: integer('rank').notNull(),
+    symbol: text('symbol').notNull(),
+    name: text('name').notNull(),
+    marketCapRank: integer('market_cap_rank'),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.ts, t.kind, t.rank] }), index('md_trending_ts_idx').on(t.ts)],
+);

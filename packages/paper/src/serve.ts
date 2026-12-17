@@ -11,6 +11,7 @@ import { loadState } from './state.js';
 import { shell } from './ui.js';
 import { renderLoginPage, safeNext } from './login.js';
 import { renderChartsPage, type VoteCharts } from './charts.js';
+import { TRENDING_FILE, type TrendingFile } from './trending.js';
 import { renderSystemBody, renderSystemPage } from './system.js';
 
 /** Constant-time comparison of two strings of any length. */
@@ -318,7 +319,7 @@ export function startServer(o: ServeOptions): http.Server {
     if (req.method === 'GET' && url === '/charts') {
       // Static page (no script): candles + signals of the momentum-vote lane, data written by the daemon.
       const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
-      const page = renderChartsPage(readJson<VoteCharts>(`${o.dataDir}/vote-charts.json`), loadState(`${o.dataDir}/${LANES.vote.file}`), now);
+      const page = renderChartsPage(readJson<VoteCharts>(`${o.dataDir}/vote-charts.json`), loadState(`${o.dataDir}/${LANES.vote.file}`), now, readJson<TrendingFile>(`${o.dataDir}/${TRENDING_FILE}`));
       res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(page);
       return;
     }
