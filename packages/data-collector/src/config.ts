@@ -49,6 +49,8 @@ const envSchema = z.object({
   /** Daily job: 1d candles for every Indodax IDR pair + Binance spot volume and perp funding for the same coins. */
   MARKETDATA_WIDE_DAILY: bool.prefault('false'),
   MARKETDATA_TRENDING: bool.prefault('false'),
+  /** Every 4 h: 4h candles of the top Indodax IDR pairs, for the paper-only 4-hour lane. */
+  MARKETDATA_WIDE_4H: bool.prefault('false'),
   /** Minutes after 00:00 UTC when the daily job may start (the daily bar must have closed). */
   MARKETDATA_WIDE_DAILY_MINUTE: z.coerce.number().int().min(1).max(600).default(10),
   BINANCE_WEIGHT_BUDGET_PER_MIN: z.coerce.number().int().positive().max(6000).default(3000),
@@ -77,6 +79,7 @@ export interface CollectorConfig {
   };
   wideDaily: { enabled: boolean; minuteUtc: number };
   trending: boolean;
+  wide4h: boolean;
   indodax: {
     symbols: string[];
     quotes: string[];
@@ -148,6 +151,7 @@ export function parseConfig(env: Record<string, string | undefined>): CollectorC
     fx: { enabled: e.MARKETDATA_FX_ENABLED, pollMs: e.MARKETDATA_FX_POLL_MS },
     wideDaily: { enabled: e.MARKETDATA_WIDE_DAILY, minuteUtc: e.MARKETDATA_WIDE_DAILY_MINUTE },
     trending: e.MARKETDATA_TRENDING,
+    wide4h: e.MARKETDATA_WIDE_4H,
     wsRotateMs: e.BINANCE_WS_ROTATE_MS,
     intervals: e.MARKETDATA_INTERVALS as CandleInterval[],
     retentionDays: e.MARKETDATA_RETENTION_DAYS,

@@ -29,7 +29,7 @@ export interface LiveInfo {
 }
 
 /** Which paper account a page shows: the V2 momentum account or the momentum-vote account. */
-export type Lane = 'v2' | 'vote';
+export type Lane = 'v2' | 'vote' | 'vote4h';
 export const LANES: Record<Lane, { name: string; about: string; file: string; decideAt: string; maxPositions: number; csv: string }> = {
   v2: {
     name: 'Strategi V2',
@@ -46,6 +46,14 @@ export const LANES: Record<Lane, { name: string; about: string; file: string; de
     decideAt: '00:45',
     maxPositions: 10,
     csv: '/export/fills.csv?lane=vote',
+  },
+  vote4h: {
+    name: 'Uji 4 jam',
+    about: 'Eksperimen paper: strategi Vote yang sama, tetapi memutuskan tiap 4 jam memakai candle 24 jam bergulir. Berjalan di akun simulasi sendiri untuk dibandingkan dengan Strategi Vote harian.',
+    file: 'vote4h-state.json',
+    decideAt: '00:20',
+    maxPositions: 10,
+    csv: '/export/fills.csv?lane=vote4h',
   },
 };
 
@@ -139,7 +147,8 @@ const ACTION: Record<string, string> = { buy: 'Beli', sell: 'Jual', buy_rejected
 /** The page body (what the live page refreshes in place). */
 export function renderBody(st: PaperState, now: number, live?: LiveInfo, lane: Lane = 'v2'): string {
   const L = LANES[lane];
-  const isVote = lane === 'vote';
+  const isVote = lane === 'vote' || lane === 'vote4h';
+  const is4h = lane === 'vote4h';
   const reports = st.reports;
   const last: TickReport | undefined = reports[reports.length - 1];
   const decided = reports.filter((r) => !r.skipped);
@@ -170,7 +179,7 @@ export function renderBody(st: PaperState, now: number, live?: LiveInfo, lane: L
   } else if (!lastDecision) {
     cls = 'cash';
     title = 'Menunggu keputusan pertama';
-    why = isVote ? 'Strategi memutuskan sekali sehari setelah data seluruh pasar tersimpan, mulai sekitar 07.45 WIB.' : 'Strategi memutuskan sekali sehari, sekitar 07.05 WIB.';
+    why = is4h ? 'Strategi memutuskan tiap 4 jam, sekitar 20 menit setelah candle 4 jam tutup.' : isVote ? 'Strategi memutuskan sekali sehari setelah data seluruh pasar tersimpan, mulai sekitar 07.45 WIB.' : 'Strategi memutuskan sekali sehari, sekitar 07.05 WIB.';
   } else if (nPos > 0) {
     cls = 'in';
     title = `Di pasar, ${nPos} posisi`;
@@ -188,8 +197,10 @@ export function renderBody(st: PaperState, now: number, live?: LiveInfo, lane: L
         ? 'Tren BTC naik, tapi tidak ada koin yang memenuhi syarat atau muat dalam batas risiko.'
         : `Tren BTC ${regimeWord(lastDecision.regime)}${lastDecision.macroOk ? '' : ' dan BTC di bawah rata-rata 100 harinya'}, jadi strategi tidak masuk pasar.`;
   }
-  const nextAt = lastDecision?.asOf ? Date.parse(`${lastDecision.asOf}T${L.decideAt}:00Z`) + 2 * DAY : null;
-  const meta = lastDecision
+  const nextAt = lastDecision?.asOf && !is4h ? Date.parse(`${lastDecision.asOf}T${L.decideAt}:00Z`) + 2 * DAY : null;
+  const meta = is4h
+    ? 'Keputusan diambil tiap 4 jam memakai candle 24 jam bergulir, jadi tanggal keputusan tidak ditampilkan.'
+    : lastDecision
     ? `Keputusan terakhir memakai harga penutupan ${barDate(lastDecision.asOf)}.${nextAt ? ` Keputusan berikutnya sekitar ${wib(nextAt)}.` : ''}`
     : '';
 

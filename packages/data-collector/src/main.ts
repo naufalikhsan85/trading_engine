@@ -17,6 +17,7 @@ import { IndodaxPollSource } from './indodax/pollSource.js';
 import { IndodaxRest } from './indodax/rest.js';
 import { loadSeriesBounds, runBackfill, type BackfillJob } from './backfillRunner.js';
 import { loadFundingLatest, runWideDaily, wideDailyDue } from './wideDaily.js';
+import { runWide4h, topIdrByTurnover, wide4hDue } from './wide4h.js';
 import { runTrendingOnce } from './trending.js';
 
 const HOUR = 3_600_000;
@@ -198,6 +199,29 @@ async function main(): Promise<void> {
     };
     setTimeout(() => void wide(), 3 * 60_000);
     timers.push(setInterval(() => void wide(), 10 * 60_000));
+  }
+
+  if (cfg.wide4h && useIndodax) {
+    // Paper-only 4-hour lane: 4h candles of the top IDR pairs, a few minutes after each 4h bar closes.
+    let running4 = false;
+    let lastSlot: number | null = null;
+    const wide4 = async () => {
+      if (running4 || stopped || !wide4hDue(Date.now(), lastSlot, 5)) return;
+      running4 = true;
+      const slot = Math.floor(Date.now() / (4 * HOUR));
+      try {
+        const [bounds, symbols] = await Promise.all([loadSeriesBounds(db), topIdrByTurnover(db, Date.now())]);
+        const r = await runWide4h({ indodax: indRest, sink: writer, log, shouldStop: () => stopped }, symbols, bounds);
+        if (!stopped) lastSlot = slot;
+        log.info(r, 'wide 4h pass done');
+      } catch (err) {
+        log.error({ err }, 'wide 4h pass failed');
+      } finally {
+        running4 = false;
+      }
+    };
+    setTimeout(() => void wide4(), 5 * 60_000);
+    timers.push(setInterval(() => void wide4(), 5 * 60_000));
   }
 
   if (cfg.trending) {

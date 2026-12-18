@@ -145,6 +145,7 @@ describe('second lane', () => {
   const state = (sym: string) => JSON.stringify({ version: 1, ledgerEvents: [{ id: 'd', at: 1, type: 'deposit', idr: '10' }, { id: 'b', at: 2, type: 'buy_fill', symbol: sym, qty: '1', price: '5', feeIdr: '0.1' }], journal: [], venue: {}, stops: {}, lastAsOf: null, day: null, reports: [] });
   fs.writeFileSync(path.join(dir, 'paper-state.json'), state('v2only_idr'));
   fs.writeFileSync(path.join(dir, 'vote-state.json'), state('voteonly_idr'));
+  fs.writeFileSync(path.join(dir, 'vote4h-state.json'), state('vote4honly_idr'));
   const srv = startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth });
   const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   const A = { Authorization: hdr('ops', 's3cret-pass') };
@@ -162,6 +163,15 @@ describe('second lane', () => {
     expect(page).toContain("'/fragment?page='");
     expect(await (await fetch(`${base}/fragment?page=vote`, { headers: A })).text()).toContain('VOTEONLY');
     expect(await (await fetch(`${base}/fragment?page=v2`, { headers: A })).text()).toContain('V2ONLY');
+  });
+  it('/vote4h serves the 4-hour experiment account on its own page, fragment and CSV, and the daily lanes stay apart', async () => {
+    const page = await (await fetch(`${base}/vote4h`, { headers: A })).text();
+    expect(page).toContain('data-page="vote4h"');
+    expect(page).toContain('VOTE4HONLY');
+    expect(page).not.toContain('VOTEONLY ');
+    expect(await (await fetch(`${base}/fragment?page=vote4h`, { headers: A })).text()).toContain('VOTE4HONLY');
+    expect(await (await fetch(`${base}/export/fills.csv?lane=vote4h`, { headers: A })).text()).toContain('vote4honly_idr');
+    expect(await (await fetch(`${base}/export/fills.csv?lane=vote`, { headers: A })).text()).not.toContain('vote4honly_idr');
   });
   it('/charts: behind auth, script-free CSP, placeholder until the daemon wrote the data, then one chart per pair', async () => {
     expect((await fetch(`${base}/charts`, { redirect: 'manual' })).status).toBe(303);

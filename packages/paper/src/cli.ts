@@ -7,6 +7,7 @@ import type { OrderBook } from '@algo/executor';
 import { defaultConfig, LEGACY_FEES, voteConfig } from './config.js';
 import { runFlatten, runTick } from './loop.js';
 import { runVoteTick } from './voteLoop.js';
+import { rollingDaily } from './bars4h.js';
 import fs from 'node:fs';
 import { readAck, readControl, writeAck } from './control.js';
 import { renderDashboard } from './dashboard.js';
@@ -125,6 +126,38 @@ async function tickOnce(file: string, dry: boolean, paused = false) {
   return Object.assign(report, { _universe: bars.size, _newestBar: new Date(newest).toISOString().slice(0, 10), _market: buildMarket(bars, liquidity, report, 'btc_idr', now), _rules: rulesFor(report, markets) });
 }
 
+/** Binance spot quote volume and perp funding for the Indodax coins (crowding / attention filters of the vote lanes). */
+async function loadBinanceSide(
+  reader: ReturnType<typeof createPgReader>['reader'],
+  funding: ReturnType<typeof createPgReader>['funding'],
+  syms: readonly { symbol: string; base: string }[],
+  now: number,
+) {
+    const binance = new Set((await reader.listSymbols('binance')).filter((s) => s.quote.toUpperCase() === 'USDT' && s.status === 'trading').map((s) => s.symbol));
+    const quoteVolume = new Map<string, Map<number, number>>();
+    for (const s of syms) {
+      const b = `${s.base.toUpperCase()}USDT`;
+      if (!binance.has(b)) continue;
+      const c = await reader.getCandles('binance', b, '1d', { from: now - 100 * DAY, to: now });
+      const m = new Map<number, number>();
+      for (const x of c) if (x.openTime + DAY <= now && x.quoteVolume != null) m.set(dayNumber(x.openTime), Number(x.quoteVolume));
+      if (m.size) quoteVolume.set(s.symbol, m);
+    }
+    const bySym = new Map<string, Map<number, number>>();
+    for (const r of await funding(now - 20 * DAY, now)) {
+      const m = bySym.get(r.symbol) ?? new Map<number, number>();
+      m.set(dayNumber(r.ts), (m.get(dayNumber(r.ts)) ?? 0) + r.rate);
+      bySym.set(r.symbol, m);
+    }
+    const perps = new Set(bySym.keys());
+    const fundingMap = new Map<string, Map<number, number>>();
+    for (const s of syms) {
+      const perp = perpSymbolFor(s.base, perps);
+      if (perp) fundingMap.set(s.symbol, bySym.get(perp)!);
+    }
+    return { quoteVolume, fundingMap };
+}
+
 /**
  * Market for the momentum-vote lane: daily bars of EVERY tradeable Indodax IDR pair (point-in-time universe),
  * Binance spot quote volume and perp funding for the same coins. `coverage` compares how many pairs already have
@@ -170,28 +203,7 @@ async function loadVoteMarket(now: number) {
     // Breadth floor: before the collector's first whole-market pass only the ~25 live pairs exist, which would look "complete".
     const complete = prev >= VOTE_MIN_PAIRS && have >= 0.9 * prev;
 
-    const binance = new Set((await reader.listSymbols('binance')).filter((s) => s.quote.toUpperCase() === 'USDT' && s.status === 'trading').map((s) => s.symbol));
-    const quoteVolume = new Map<string, Map<number, number>>();
-    for (const s of syms) {
-      const b = `${s.base.toUpperCase()}USDT`;
-      if (!binance.has(b)) continue;
-      const c = await reader.getCandles('binance', b, '1d', { from: now - 100 * DAY, to: now });
-      const m = new Map<number, number>();
-      for (const x of c) if (x.openTime + DAY <= now && x.quoteVolume != null) m.set(dayNumber(x.openTime), Number(x.quoteVolume));
-      if (m.size) quoteVolume.set(s.symbol, m);
-    }
-    const bySym = new Map<string, Map<number, number>>();
-    for (const r of await funding(now - 20 * DAY, now)) {
-      const m = bySym.get(r.symbol) ?? new Map<number, number>();
-      m.set(dayNumber(r.ts), (m.get(dayNumber(r.ts)) ?? 0) + r.rate);
-      bySym.set(r.symbol, m);
-    }
-    const perps = new Set(bySym.keys());
-    const fundingMap = new Map<string, Map<number, number>>();
-    for (const s of syms) {
-      const perp = perpSymbolFor(s.base, perps);
-      if (perp) fundingMap.set(s.symbol, bySym.get(perp)!);
-    }
+    const { quoteVolume, fundingMap } = await loadBinanceSide(reader, funding, syms, now);
     const markets = new Map(syms.filter((s) => bars.has(s.symbol)).map((s) => [s.symbol, { stepSize: s.stepSize as string, minNotional: s.minNotional as string }]));
     return { bars, watch, windowStart, quoteVolume, funding: fundingMap, markets, complete, coverage: `${have}/${prev} pairs have the ${Number.isFinite(asOf) ? new Date(asOf).toISOString().slice(0, 10) : '?'} bar; binance volume ${quoteVolume.size}, funding ${fundingMap.size}` };
   } finally {
@@ -232,6 +244,79 @@ async function tickVote(file: string, dry: boolean, paused = false) {
   if (!dry) saveState(file, after);
   // Chart data for the dashboard (candles, votes, regime, trailing stops), from the bars already in memory.
   return Object.assign(report, { _charts: buildVoteCharts(new Map([...m.bars, ...m.watch]), after, now, 120, 'btc_idr', CHART_WATCH), _rules: rulesFor(report, m.markets) });
+}
+
+
+/**
+ * PAPER-ONLY 4-hour lane (research 2026-12-18, forward test): the SAME vote strategy, decided every 4 hours on
+ * rolling 24h bars built from the collector's 4h candles of the most liquid pairs. It has its own simulated account
+ * and state file and never touches the daily lane. Not wired to live shadow mode.
+ */
+const H4 = 4 * 3_600_000;
+export const VOTE4H_STRATEGY_ID = 'vote4h-momentum-paper';
+const VOTE4H_MIN_PAIRS = Number(process.env.PAPER_VOTE4H_MIN_PAIRS ?? 15);
+async function loadVote4hMarket(now: number) {
+  const url = dbUrl();
+  if (!url) throw new Error('DATABASE_URL required (read-only access to md_* is enough)');
+  const { reader, funding, close } = createPgReader(url);
+  try {
+    const end = Math.floor(now / H4) * H4; // the newest 4h boundary: the decision is taken at its close
+    const syms = (await reader.listSymbols('indodax')).filter(
+      (s) => s.quote.toUpperCase() === 'IDR' && s.status === 'trading' && s.stepSize && s.minNotional && !STABLES.has(s.base.toLowerCase()) && !EXCLUDED.has(s.symbol),
+    );
+    const bars = new Map<string, VoteBar[]>();
+    let have = 0;
+    let prev = 0;
+    for (const s of syms) {
+      const raw = (await reader.getCandles('indodax', s.symbol, '4h', { from: end - 345 * DAY, to: now }))
+        .filter((x) => x.openTime + H4 <= end && Number(x.close) > 0)
+        .map((x) => ({ time: x.openTime, open: Number(x.open), high: Number(x.high), low: Number(x.low), close: Number(x.close), volume: Number(x.volume) }));
+      if (!raw.length) continue;
+      if (raw[raw.length - 1]!.time === end - H4) have++;
+      if (raw.some((x) => x.time === end - 2 * H4)) prev++;
+      const d = rollingDaily(raw, end);
+      if (d.length) bars.set(s.symbol, d);
+    }
+    const bench = bars.get('btc_idr');
+    const complete = !!bench && bench[bench.length - 1]!.time === end - DAY && prev >= VOTE4H_MIN_PAIRS && have >= 0.9 * prev;
+    const withBars = syms.filter((s) => bars.has(s.symbol));
+    const { quoteVolume, fundingMap } = await loadBinanceSide(reader, funding, withBars, now);
+    const markets = new Map(withBars.map((s) => [s.symbol, { stepSize: s.stepSize as string, minNotional: s.minNotional as string }]));
+    return { bars, end, windowStart: end - DAY - 339 * DAY, quoteVolume, funding: fundingMap, markets, complete, coverage: `${have}/${prev} pairs have the ${new Date(end - H4).toISOString().slice(0, 16)}Z 4h bar; binance volume ${quoteVolume.size}, funding ${fundingMap.size}` };
+  } finally {
+    await close();
+  }
+}
+
+async function tickVote4h(file: string, dry: boolean, paused = false) {
+  const now = Date.now();
+  const m = await loadVote4hMarket(now);
+  const late = now - m.end >= 90 * 60_000;
+  if (!m.complete && !late) return { skipped: 'wide_4h_incomplete', coverage: m.coverage } as const;
+  const cfg = voteConfig({ approved: new Set(m.markets.keys()), markets: m.markets });
+  const st = loadState(file);
+  if (!st) throw new Error(`no state at ${file}; run init first`);
+  const rt = newRuntime(cfg, Date.now, st);
+  const prevAsOf = rt.lastAsOf;
+  const report = await runVoteTick(rt, cfg, {}, {
+    now,
+    bars: m.bars,
+    windowStart: m.windowStart,
+    funding: m.funding,
+    quoteVolume: m.quoteVolume,
+    fetchBook,
+    paused: paused || !m.complete,
+    coverage: m.coverage,
+    idStamp: new Date(m.end).toISOString().slice(0, 13),
+    strategyId: VOTE4H_STRATEGY_ID,
+  });
+  if (!m.complete && !report.skipped) {
+    report.warnings.push(`4h data incomplete after 90 minutes (${m.coverage}): entries halted, exits still run`);
+    report.skipped = 'partial_data_exits_only';
+    rt.lastAsOf = prevAsOf;
+  }
+  if (!dry) saveState(file, snapshot(rt));
+  return report;
 }
 
 /** Operator "close everything" for the paper account (see runFlatten). */
@@ -325,6 +410,17 @@ async function daemon(): Promise<void> {
     initCapital(rt0, cap, Date.now());
     saveState(voteFile, snapshot(rt0));
   }
+  const vote4hOn = process.env.PAPER_VOTE4H === 'true';
+  const vote4hFile = `${dir}/vote4h-state.json`;
+  const vote4hMinute = Number(process.env.PAPER_VOTE4H_MINUTE ?? 20);
+  let nextVote4hTry = 0;
+  let lastVote4h: Record<string, unknown> = { result: vote4hOn ? 'starting' : 'off' };
+  if (vote4hOn && !loadState(vote4hFile)) {
+    // PAPER ONLY: the 4-hour lane has its own simulated capital, separate from the other two accounts.
+    const rt4 = newRuntime(defaultConfig({ approved: new Set(), markets: new Map() }), Date.now, null);
+    initCapital(rt4, process.env.PAPER_VOTE4H_CAPITAL ?? '10000000', Date.now());
+    saveState(vote4hFile, snapshot(rt4));
+  }
   let nextTry = 0;
   let nextLab = 0;
   let nextHealth = 0;
@@ -383,6 +479,7 @@ async function daemon(): Promise<void> {
         ...extra,
         lastAsOf: loadState(file)?.lastAsOf ?? null,
         vote: { ...lastVote, lastAsOf: loadState(voteFile)?.lastAsOf ?? null },
+        vote4h: { ...lastVote4h, lastAsOf: vote4hOn ? (loadState(vote4hFile)?.lastAsOf ?? null) : null },
         live: liveClient ? { mode: 'shadow', ok: liveSnap?.ok ?? null, at: liveSnap?.at ?? null, error: liveSnap?.error?.code ?? null } : { mode: 'off' },
       }),
     );
@@ -436,6 +533,23 @@ async function daemon(): Promise<void> {
       nextVoteTry = Date.now() + 30 * 60_000;
     }
   };
+  const runVote4h = async (reason: string): Promise<void> => {
+    try {
+      const r = await tickVote4h(vote4hFile, false, readControl(ctl).paused);
+      if ('positions' in r) {
+        lastVote4h = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length, coverage: r.vote?.coverage };
+        nextVote4hTry = r.skipped ? Date.now() + 20 * 60_000 : 0;
+      } else {
+        lastVote4h = { result: r.skipped, coverage: r.coverage };
+        nextVote4hTry = Date.now() + 20 * 60_000;
+      }
+      log({ event: 'vote4h_tick', reason, ...lastVote4h });
+    } catch (e) {
+      lastVote4h = { result: 'error', error: String((e as Error).message).slice(0, 300) };
+      log({ event: 'vote4h_tick_error', reason, ...lastVote4h });
+      nextVote4hTry = Date.now() + 20 * 60_000;
+    }
+  };
   log({ event: 'daemon_start', file, voteFile, ctl, mode: 'PAPER', live: liveClient ? `shadow (${shadowLanes.join(',')})` : 'off' });
   for (;;) {
     const now = Date.now();
@@ -481,6 +595,11 @@ async function daemon(): Promise<void> {
     const tNow = Date.now();
     const voteBar = tNow - Math.floor(tNow / DAY) * DAY >= voteMinute * 60_000 ? Math.floor(tNow / DAY) * DAY - DAY : Math.floor(tNow / DAY) * DAY - 2 * DAY;
     if (loadState(voteFile)?.lastAsOf !== voteBar && tNow >= nextVoteTry) await runVote('schedule');
+    if (vote4hOn) {
+      // Decides once per 4h bar: the label of the newest rolling bar is (slot end - 1 day), after the collector's 4h pass.
+      const end4 = Math.floor(tNow / H4) * H4;
+      if (tNow - end4 >= vote4hMinute * 60_000 && loadState(vote4hFile)?.lastAsOf !== end4 - DAY && tNow >= nextVote4hTry) await runVote4h('schedule');
+    }
     if (Date.now() >= nextHealth) {
       nextHealth = Date.now() + 5 * 60_000;
       const url = dbUrl();
@@ -559,6 +678,9 @@ if (cmd === 'init') {
   const out = flag('out') ?? 'paper-dashboard.html';
   fs.writeFileSync(out, renderDashboard(st, Date.now()));
   console.log(`wrote ${out}`);
+} else if (cmd === 'vote4h-tick') {
+  const r = await tickVote4h(flag('state') ?? 'vote4h-state.json', has('dry'), has('paused'));
+  console.log(JSON.stringify(r, null, 2));
 } else if (cmd === 'vote-tick') {
   const r = await tickVote(flag('state') ?? 'vote-state.json', has('dry'), has('paused'));
   const { _charts, ...shown } = r as typeof r & { _charts?: unknown };
