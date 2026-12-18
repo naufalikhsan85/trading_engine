@@ -423,6 +423,7 @@ async function daemon(): Promise<void> {
   }
   let nextTry = 0;
   let nextLab = 0;
+  let labRunning = false;
   let nextHealth = 0;
   let last: Record<string, unknown> = { result: 'starting' };
   let extra: Record<string, unknown> = {};
@@ -648,9 +649,14 @@ async function daemon(): Promise<void> {
         }
       }
     }
-    if (Date.now() >= nextLab) {
+    if (Date.now() >= nextLab && !labRunning) {
+      // The maker study reads a week of order books and takes ~30 minutes: in the background, so it never holds up
+      // the daily lanes, the 4-hour lane or the heartbeat (runLab handles its own errors).
       nextLab = Date.now() + 6 * 3_600_000;
-      await runLab(dir);
+      labRunning = true;
+      void runLab(dir).finally(() => {
+        labRunning = false;
+      });
     }
     beat();
     await sleep(15_000);
