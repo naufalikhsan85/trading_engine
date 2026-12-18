@@ -142,4 +142,17 @@ describe('momentum-vote paper lane', () => {
     expect(r.warnings.filter((w) => w.includes('no entry record'))).toEqual([]);
     expect(Number(rt2.stops.get('bbb_idr')!.split('|')[0])).toBeGreaterThan(0);
   });
+
+  it('a lane that decides several times a day stamps its order ids with the decision slot, not just the date', async () => {
+    const now = D0 + 3_600_000;
+    const rt = newRuntime(cfg(), () => now, null);
+    initCapital(rt, '10000000', now);
+    const bars = market(D0 - DAY);
+    const r = await runVoteTick(rt, cfg(), {}, { now, bars, windowStart: windowStart(D0 - DAY), fetchBook: bookFrom(bars, now), idStamp: '2026-12-10T00', strategyId: 'vote4h-momentum-paper' });
+    const buy = r.actions.find((a) => a.action === 'buy');
+    expect(buy?.cid).toContain('vote-2026-12-10T00-');
+    const journal = rt.coord.exportJournal();
+    expect(journal.length).toBeGreaterThan(0);
+    expect(journal.every((j) => j.intent.strategyId === 'vote4h-momentum-paper')).toBe(true);
+  });
 });

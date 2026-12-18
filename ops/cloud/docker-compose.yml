@@ -33,6 +33,8 @@ services:
       DATABASE_URL: postgres://algo:${DB_PASSWORD}@db:5432/algo_trading
       # public "what is trending" snapshot every 6 h (information only)
       MARKETDATA_TRENDING: "true"
+      # every 4 h: 4h candles of the 40 most liquid IDR pairs, for the paper-only 4-hour lane
+      MARKETDATA_WIDE_4H: "true"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -49,6 +51,9 @@ services:
       PAPER_V2_UNIVERSE: btc_idr,eth_idr,xrp_idr,sol_idr,bnb_idr,doge_idr,ada_idr,hype_idr,sui_idr,link_idr,near_idr,hbar_idr,ondo_idr,ena_idr,qnt_idr,strk_idr,pepe_idr,shib_idr,bome_idr,pengu_idr,fartcoin_idr,aster_idr,blur_idr,portal_idr,neon_idr
       PAPER_VOTE_CAPITAL: "10000000"
       PAPER_VOTE_MINUTE: "45"
+      # PAPER-ONLY 4-hour lane (forward test of the research of 2026-12-18): own simulated account, never live
+      PAPER_VOTE4H: "true"
+      PAPER_VOTE4H_CAPITAL: "10000000"
       # Live SHADOW mode (read-only): set both in .env to read the real Indodax account. View permission only,
       # never withdraw. This service only: the dashboard never gets the key.
       INDODAX_API_KEY: ${INDODAX_API_KEY:-}

@@ -21,6 +21,13 @@ export interface VoteTickInput {
   paused?: boolean;
   /** Data completeness note from the loader, shown in the report. */
   coverage?: string;
+  /**
+   * Order-id stamp of this decision. Default: the decision bar's date (one decision per day). A lane that decides
+   * several times a day (4-hour lane) must pass a finer stamp, or a same-day re-entry would reuse a client order id.
+   */
+  idStamp?: string;
+  /** Strategy id on the order intents (default: the daily vote lane). */
+  strategyId?: string;
 }
 
 /** rt.stops value for this lane: `<current protective level>|<entry bar open time>`. */
@@ -37,6 +44,7 @@ const parseStop = (v: string | undefined): { stop: string; entryBar: number } | 
  */
 export async function runVoteTick(rt: Runtime, cfg: PaperRunConfig, params: Partial<VoteParams>, inp: VoteTickInput): Promise<TickReport> {
   const p = { ...VOTE_DEFAULTS, ...params };
+  const strategyId = inp.strategyId ?? VOTE_STRATEGY_ID;
   const warnings: string[] = [];
   const actions: TickReport['actions'] = [];
   const base = (extra: Partial<TickReport>): TickReport => finish(rt, cfg, inp.now, { warnings, actions, ...extra });
@@ -120,7 +128,7 @@ export async function runVoteTick(rt: Runtime, cfg: PaperRunConfig, params: Part
       warnings.push(`exit ${x.symbol} (${x.reason}) impossible: below the exchange minimum notional (dust)`);
       continue;
     }
-    const t = await rt.coord.submit(intent(x.symbol, 'sell', qty, limit, `vote-${dateOf(lastBar.time)}-${x.symbol}-sell`, inp.now, cfg, VOTE_STRATEGY_ID));
+    const t = await rt.coord.submit(intent(x.symbol, 'sell', qty, limit, `vote-${inp.idStamp ?? dateOf(lastBar.time)}-${x.symbol}-sell`, inp.now, cfg, strategyId));
     actions.push({ symbol: x.symbol, action: 'sell', reason: x.reason, qty: qty.toString(), status: String(t.status), price: t.intent.limitPrice.toString(), cid: t.intent.clientOrderId });
   }
 
@@ -180,7 +188,7 @@ export async function runVoteTick(rt: Runtime, cfg: PaperRunConfig, params: Part
           actions.push({ symbol: e.symbol, action: 'buy_skipped', reason: 'BELOW_MIN_NOTIONAL' });
           continue;
         }
-        const t = await rt.coord.submit(intent(e.symbol, 'buy', qty, fill, `vote-${dateOf(lastBar.time)}-${e.symbol}-buy`, inp.now, cfg, VOTE_STRATEGY_ID));
+        const t = await rt.coord.submit(intent(e.symbol, 'buy', qty, fill, `vote-${inp.idStamp ?? dateOf(lastBar.time)}-${e.symbol}-buy`, inp.now, cfg, strategyId));
         rt.stops.set(e.symbol, `${e.stop}|${decision.asOf + DAY}`);
         actions.push({ symbol: e.symbol, action: 'buy', reason: `liq#${e.rank + 1} votes ${e.votes}/6 size ${(e.targetFrac * 100).toFixed(1)}%`, qty: qty.toString(), status: String(t.status), price: t.intent.limitPrice.toString(), cid: t.intent.clientOrderId });
       }
