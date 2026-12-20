@@ -11,6 +11,7 @@ import { loadState } from './state.js';
 import { shell } from './ui.js';
 import { renderLoginPage, safeNext } from './login.js';
 import { renderChartsPage, type VoteCharts } from './charts.js';
+import { REALITY_FILE, renderReality, type RealityFile } from './reality.js';
 import { TRENDING_FILE, type TrendingFile } from './trending.js';
 import { renderSystemBody, renderSystemPage } from './system.js';
 
@@ -321,6 +322,12 @@ export function startServer(o: ServeOptions): http.Server {
       const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
       const page = renderChartsPage(readJson<VoteCharts>(`${o.dataDir}/vote-charts.json`), loadState(`${o.dataDir}/${LANES.vote.file}`), now, readJson<TrendingFile>(`${o.dataDir}/${TRENDING_FILE}`));
       res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(page);
+      return;
+    }
+    if (req.method === 'GET' && url === '/reality') {
+      // Static page (no script): real order-book cost vs the cost the paper account assumes.
+      const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+      res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(renderReality(readJson<RealityFile>(`${o.dataDir}/${REALITY_FILE}`), now));
       return;
     }
     if (req.method === 'GET' && url === '/' && qs.get('lane') === 'vote') {
