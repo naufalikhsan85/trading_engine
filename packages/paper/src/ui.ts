@@ -61,12 +61,13 @@ export function table(cols: { label: string; num?: boolean }[], rows: string[][]
   return `<table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
-export type Page = 'v2' | 'vote' | 'vote4h' | 'charts' | 'system';
+export type Page = 'v2' | 'vote' | 'vote4h' | 'charts' | 'reality' | 'system';
 export const PAGES: { id: Page; href: string; label: string }[] = [
   { id: 'v2', href: '/', label: 'Strategi V2' },
   { id: 'vote', href: '/vote', label: 'Strategi Vote' },
   { id: 'vote4h', href: '/vote4h', label: 'Uji 4 jam' },
   { id: 'charts', href: '/charts', label: 'Grafik' },
+  { id: 'reality', href: '/reality', label: 'Biaya nyata' },
   { id: 'system', href: '/system', label: 'Sistem' },
 ];
 

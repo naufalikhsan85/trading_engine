@@ -173,6 +173,16 @@ describe('second lane', () => {
     expect(await (await fetch(`${base}/export/fills.csv?lane=vote4h`, { headers: A })).text()).toContain('vote4honly_idr');
     expect(await (await fetch(`${base}/export/fills.csv?lane=vote`, { headers: A })).text()).not.toContain('vote4honly_idr');
   });
+  it('/reality: behind auth, script-free, placeholder first and then the report', async () => {
+    expect((await fetch(`${base}/reality`, { redirect: 'manual' })).status).toBe(303);
+    const r0 = await fetch(`${base}/reality`, { headers: A });
+    expect(r0.status).toBe(200);
+    expect(r0.headers.get('content-security-policy')).not.toContain('script-src');
+    expect(await r0.text()).toContain('Belum ada data biaya');
+    const sz = (n: number) => ({ size: n, buyMed: 2, buyP90: 4, sellMed: 3, sellP90: 5, overAssumed: 0, thin: 0 });
+    fs.writeFileSync(path.join(dir, 'reality.json'), JSON.stringify({ version: 1, at: 1, from: 0, to: 1, skipped: 0, pairs: [{ pair: 'realonly_idr', samples: 50, spreadMedBps: 20, sizes: [sz(500000), sz(2500000), sz(10000000)] }] }));
+    expect(await (await fetch(`${base}/reality`, { headers: A })).text()).toContain('REALONLY');
+  });
   it('/charts: behind auth, script-free CSP, placeholder until the daemon wrote the data, then one chart per pair', async () => {
     expect((await fetch(`${base}/charts`, { redirect: 'manual' })).status).toBe(303);
     const r0 = await fetch(`${base}/charts`, { headers: A });

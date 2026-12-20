@@ -15,6 +15,7 @@ import { startServer } from './serve.js';
 import { runMakerLab } from './maker/run.js';
 import { buildHealth, buildMarket } from './panels.js';
 import { buildVoteCharts } from './charts.js';
+import { buildReality, writeReality } from './reality.js';
 import { buildTrending, watchedPairs, writeTrending } from './trending.js';
 import { readJson } from './panels.js';
 import type { MakerReport } from './maker/run.js';
@@ -444,6 +445,7 @@ async function daemon(): Promise<void> {
   }
   let nextLive = 0;
   let nextTrending = 0;
+  let nextReality = 0;
   /** No reads before this time: Infinity after a rejected key (until restart), an hour after a block. */
   let liveHoldUntil = 0;
   const liveSync = async (): Promise<void> => {
@@ -646,6 +648,17 @@ async function daemon(): Promise<void> {
           writeTrending(dir, await buildTrending(url, Date.now(), watchedPairs(readJson(`${dir}/vote-charts.json`))));
         } catch (e) {
           log({ event: 'trending_error', error: String((e as Error).message).slice(0, 200) });
+        }
+      }
+    }
+    if (Date.now() >= nextReality) {
+      nextReality = Date.now() + 60 * 60_000;
+      const url = dbUrl();
+      if (url) {
+        try {
+          writeReality(dir, await buildReality(url, Date.now()));
+        } catch (e) {
+          log({ event: 'reality_error', error: String((e as Error).message).slice(0, 200) });
         }
       }
     }
