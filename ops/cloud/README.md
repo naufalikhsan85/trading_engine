@@ -59,3 +59,21 @@ Let's Encrypt certificate through a DNS TXT record instead:
 2. `.env`: `DOMAIN=<name>.duckdns.org`, `CADDYFILE=Caddyfile.duckdns`, `DUCKDNS_TOKEN=<token>` (chmod 600).
 3. `docker compose build caddy && docker compose up -d caddy`, then open `https://<name>.duckdns.org:8443`.
 Renewal is automatic. The raw IP URL then stops matching the certificate (use the name).
+
+## Alerts and backups (`housekeeping` service)
+
+One small container (the same `postgres:16-alpine` image as the database, scripts in `ops/cloud/housekeeping/`):
+- **Health pass every 5 minutes**: the paper program stopped reporting (15 min), a lane's last decision failed, the
+  database is unreachable, no new Indodax candles for 3 hours (collector stopped), disk over 85%, no database backup in
+  30 hours. A problem is announced when it is still there on the next pass (no noise around a deploy restart), and its
+  recovery once. Alerts always go to `docker compose logs housekeeping`; they also go to **Telegram** when
+  `ALERT_TELEGRAM_TOKEN` (from @BotFather) and `ALERT_TELEGRAM_CHAT_ID` are set in `.env` (then `docker compose up -d housekeeping`).
+  Messages carry plain-language problem texts only, never keys or balances.
+- **Daily backup** after 03:15 UTC (and at the first start if none exists): `pg_dump` of the whole database (checked
+  with `pg_restore -l`) and a tarball of the paper account state files, in the `backups` volume. Keeps the newest 3
+  dumps and 14 state archives. **They live on the same VPS disk**: they protect against a bad deploy or corruption,
+  not against losing the VPS. Copy them elsewhere if that matters to you:
+  `docker cp "$(docker compose ps -q housekeeping)":/backups/. ./backups-copy/`.
+- Restore a dump: `docker compose exec -T db pg_restore -U algo -d algo_trading --clean --if-exists < db-YYYYMMDD-HHMM.dump`
+  (copy it into the db container's stdin from the volume; stop the collector and paper first).
+
