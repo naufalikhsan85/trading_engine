@@ -22,7 +22,7 @@ else
       packages/strategy/* | packages/executor/* | packages/paper/*) paper=1 ;;
       ops/cloud/caddy/*) caddy=1 ;;
       ops/cloud/Caddyfile*) caddy_restart=1 ;;
-      ops/cloud/docker-compose.yml) compose=1 ;;
+      ops/cloud/docker-compose.yml | ops/cloud/housekeeping/*) compose=1 ;;
     esac
   done < <(git diff --name-only "$prev" "$sha")
 fi

@@ -81,6 +81,24 @@ services:
     security_opt: ["no-new-privileges:true"]
     expose: ["8080"]
 
+  housekeeping:
+    # health pass every 5 min (alerts) + daily database/state backup, kept in the `backups` volume on this VPS.
+    # Scripts are in ./housekeeping. Telegram alerts only when ALERT_TELEGRAM_TOKEN and ALERT_TELEGRAM_CHAT_ID are in .env.
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    entrypoint: ["sh", "/ops/housekeeping.sh"]
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+      ALERT_TELEGRAM_TOKEN: ${ALERT_TELEGRAM_TOKEN:-}
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}
+    volumes: [./housekeeping:/ops:ro, paperdata:/data:ro, backups:/backups]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   caddy:
     # official caddy:2-alpine plus the DuckDNS DNS provider (see caddy/Dockerfile)
     build: { context: ./caddy }
@@ -99,4 +117,4 @@ services:
       - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddydata:/data
 
-volumes: { pgdata: {}, paperdata: {}, ctl: {}, caddydata: {} }
+volumes: { pgdata: {}, paperdata: {}, ctl: {}, caddydata: {}, backups: {} }

@@ -28,6 +28,8 @@ fi
 if [ "${COMPOSE_CHANGED:-0}" = 1 ]; then
   echo "== docker-compose.yml changed: apply it to every service"
   docker compose up -d
+  # its scripts are bind-mounted: a changed script needs a restart (idempotent, state lives in the volume)
+  docker compose restart housekeeping
 fi
 if [ "${CADDY_RESTART:-0}" = 1 ]; then
   echo "== Caddyfile changed: restart caddy"
