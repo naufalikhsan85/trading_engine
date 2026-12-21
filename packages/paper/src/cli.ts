@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import { perpSymbolFor } from '@algo/contracts';
 import { createPgReader, dayNumber } from '@algo/strategy';
-import type { Bar, VoteBar } from '@algo/strategy';
+import type { Bar, VoteBar, VoteParams } from '@algo/strategy';
 import { IndodaxPrivateClient } from '@algo/executor';
 import type { OrderBook } from '@algo/executor';
 import { defaultConfig, LEGACY_FEES, voteConfig } from './config.js';
@@ -215,7 +215,7 @@ async function loadVoteMarket(now: number) {
 /** Entries wait for complete data; after this hour (UTC) the lane runs anyway with entries halted so exits still happen. */
 const VOTE_FORCE_HOUR = Number(process.env.PAPER_VOTE_FORCE_HOUR ?? 6);
 
-async function tickVote(file: string, dry: boolean, paused = false) {
+async function tickVote(file: string, dry: boolean, paused = false, lane: { params?: Partial<VoteParams>; strategyId?: string; charts?: boolean } = {}) {
   const now = Date.now();
   const m = await loadVoteMarket(now);
   const late = now - Math.floor(now / DAY) * DAY >= VOTE_FORCE_HOUR * 3_600_000;
@@ -225,7 +225,7 @@ async function tickVote(file: string, dry: boolean, paused = false) {
   if (!st) throw new Error(`no state at ${file}; run init first`);
   const rt = newRuntime(cfg, Date.now, st);
   const prevAsOf = rt.lastAsOf;
-  const report = await runVoteTick(rt, cfg, {}, {
+  const report = await runVoteTick(rt, cfg, lane.params ?? {}, {
     now,
     bars: m.bars,
     windowStart: m.windowStart,
@@ -234,6 +234,7 @@ async function tickVote(file: string, dry: boolean, paused = false) {
     fetchBook,
     paused: paused || !m.complete,
     coverage: m.coverage,
+    ...(lane.strategyId ? { strategyId: lane.strategyId } : {}),
   });
   if (!m.complete && !report.skipped) {
     // Exits-only pass: the bar is NOT marked as decided, so the full decision still runs once the data is complete.
@@ -244,6 +245,7 @@ async function tickVote(file: string, dry: boolean, paused = false) {
   const after = snapshot(rt);
   if (!dry) saveState(file, after);
   // Chart data for the dashboard (candles, votes, regime, trailing stops), from the bars already in memory.
+  if (lane.charts === false) return Object.assign(report, { _rules: rulesFor(report, m.markets) });
   return Object.assign(report, { _charts: buildVoteCharts(new Map([...m.bars, ...m.watch]), after, now, 120, 'btc_idr', CHART_WATCH), _rules: rulesFor(report, m.markets) });
 }
 
@@ -253,6 +255,13 @@ async function tickVote(file: string, dry: boolean, paused = false) {
  * rolling 24h bars built from the collector's 4h candles of the most liquid pairs. It has its own simulated account
  * and state file and never touches the daily lane. Not wired to live shadow mode.
  */
+/**
+ * PAPER-ONLY dip lane (research 2026-12-21): the same daily vote strategy, but a coin is only bought when it is at
+ * least 5% below its 60-day closing high (not chasing a coin that already ran). Own account and state file; it never
+ * touches the other lanes and is not wired to live shadow mode.
+ */
+export const DIP_STRATEGY_ID = 'vote-dip-paper';
+export const DIP_PULLBACK = 0.05;
 const H4 = 4 * 3_600_000;
 export const VOTE4H_STRATEGY_ID = 'vote4h-momentum-paper';
 const VOTE4H_MIN_PAIRS = Number(process.env.PAPER_VOTE4H_MIN_PAIRS ?? 15);
@@ -422,6 +431,17 @@ async function daemon(): Promise<void> {
     initCapital(rt4, process.env.PAPER_VOTE4H_CAPITAL ?? '10000000', Date.now());
     saveState(vote4hFile, snapshot(rt4));
   }
+  const dipOn = process.env.PAPER_DIP === 'true';
+  const dipFile = `${dir}/dip-state.json`;
+  const dipMinute = Number(process.env.PAPER_DIP_MINUTE ?? 55);
+  let nextDipTry = 0;
+  let lastDip: Record<string, unknown> = { result: dipOn ? 'starting' : 'off' };
+  if (dipOn && !loadState(dipFile)) {
+    // PAPER ONLY: the dip lane has its own simulated capital, separate from the other accounts.
+    const rtD = newRuntime(defaultConfig({ approved: new Set(), markets: new Map() }), Date.now, null);
+    initCapital(rtD, process.env.PAPER_DIP_CAPITAL ?? '10000000', Date.now());
+    saveState(dipFile, snapshot(rtD));
+  }
   let nextTry = 0;
   let nextLab = 0;
   let labRunning = false;
@@ -483,6 +503,7 @@ async function daemon(): Promise<void> {
         lastAsOf: loadState(file)?.lastAsOf ?? null,
         vote: { ...lastVote, lastAsOf: loadState(voteFile)?.lastAsOf ?? null },
         vote4h: { ...lastVote4h, lastAsOf: vote4hOn ? (loadState(vote4hFile)?.lastAsOf ?? null) : null },
+        dip: { ...lastDip, lastAsOf: dipOn ? (loadState(dipFile)?.lastAsOf ?? null) : null },
         live: liveClient ? { mode: 'shadow', ok: liveSnap?.ok ?? null, at: liveSnap?.at ?? null, error: liveSnap?.error?.code ?? null } : { mode: 'off' },
       }),
     );
@@ -534,6 +555,23 @@ async function daemon(): Promise<void> {
       lastVote = { result: 'error', error: String((e as Error).message).slice(0, 300) };
       log({ event: 'vote_tick_error', reason, ...lastVote });
       nextVoteTry = Date.now() + 30 * 60_000;
+    }
+  };
+  const runDip = async (reason: string): Promise<void> => {
+    try {
+      const r = await tickVote(dipFile, false, readControl(ctl).paused, { params: { pullbackMin: DIP_PULLBACK }, strategyId: DIP_STRATEGY_ID, charts: false });
+      if ('positions' in r) {
+        lastDip = { result: r.skipped ?? 'ok', asOf: r.asOf, equityIdr: r.equityIdr, reconciled: r.reconciled, warnings: r.warnings.length, coverage: r.vote?.coverage };
+        nextDipTry = r.skipped ? Date.now() + 30 * 60_000 : 0;
+      } else {
+        lastDip = { result: r.skipped, coverage: r.coverage };
+        nextDipTry = Date.now() + 30 * 60_000;
+      }
+      log({ event: 'dip_tick', reason, ...lastDip });
+    } catch (e) {
+      lastDip = { result: 'error', error: String((e as Error).message).slice(0, 300) };
+      log({ event: 'dip_tick_error', reason, ...lastDip });
+      nextDipTry = Date.now() + 30 * 60_000;
     }
   };
   const runVote4h = async (reason: string): Promise<void> => {
@@ -598,6 +636,10 @@ async function daemon(): Promise<void> {
     const tNow = Date.now();
     const voteBar = tNow - Math.floor(tNow / DAY) * DAY >= voteMinute * 60_000 ? Math.floor(tNow / DAY) * DAY - DAY : Math.floor(tNow / DAY) * DAY - 2 * DAY;
     if (loadState(voteFile)?.lastAsOf !== voteBar && tNow >= nextVoteTry) await runVote('schedule');
+    if (dipOn) {
+      const dipBar = tNow - Math.floor(tNow / DAY) * DAY >= dipMinute * 60_000 ? Math.floor(tNow / DAY) * DAY - DAY : Math.floor(tNow / DAY) * DAY - 2 * DAY;
+      if (loadState(dipFile)?.lastAsOf !== dipBar && tNow >= nextDipTry) await runDip('schedule');
+    }
     if (vote4hOn) {
       // Decides once per 4h bar: the label of the newest rolling bar is (slot end - 1 day), after the collector's 4h pass.
       const end4 = Math.floor(tNow / H4) * H4;
@@ -697,6 +739,9 @@ if (cmd === 'init') {
   const out = flag('out') ?? 'paper-dashboard.html';
   fs.writeFileSync(out, renderDashboard(st, Date.now()));
   console.log(`wrote ${out}`);
+} else if (cmd === 'dip-tick') {
+  const r = await tickVote(flag('state') ?? 'dip-state.json', has('dry'), has('paused'), { params: { pullbackMin: DIP_PULLBACK }, strategyId: DIP_STRATEGY_ID, charts: false });
+  console.log(JSON.stringify(r, null, 1));
 } else if (cmd === 'vote4h-tick') {
   const r = await tickVote4h(flag('state') ?? 'vote4h-state.json', has('dry'), has('paused'));
   console.log(JSON.stringify(r, null, 2));

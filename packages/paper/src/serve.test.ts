@@ -146,6 +146,7 @@ describe('second lane', () => {
   fs.writeFileSync(path.join(dir, 'paper-state.json'), state('v2only_idr'));
   fs.writeFileSync(path.join(dir, 'vote-state.json'), state('voteonly_idr'));
   fs.writeFileSync(path.join(dir, 'vote4h-state.json'), state('vote4honly_idr'));
+  fs.writeFileSync(path.join(dir, 'dip-state.json'), state('diponly_idr'));
   const srv = startServer({ dataDir: dir, ctlDir: ctl, port: 0, auth });
   const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   const A = { Authorization: hdr('ops', 's3cret-pass') };
@@ -172,6 +173,14 @@ describe('second lane', () => {
     expect(await (await fetch(`${base}/fragment?page=vote4h`, { headers: A })).text()).toContain('VOTE4HONLY');
     expect(await (await fetch(`${base}/export/fills.csv?lane=vote4h`, { headers: A })).text()).toContain('vote4honly_idr');
     expect(await (await fetch(`${base}/export/fills.csv?lane=vote`, { headers: A })).text()).not.toContain('vote4honly_idr');
+  });
+  it('/dip serves the dip experiment account on its own page, fragment and CSV', async () => {
+    const page = await (await fetch(`${base}/dip`, { headers: A })).text();
+    expect(page).toContain('data-page="dip"');
+    expect(page).toContain('DIPONLY');
+    expect(await (await fetch(`${base}/fragment?page=dip`, { headers: A })).text()).toContain('DIPONLY');
+    expect(await (await fetch(`${base}/export/fills.csv?lane=dip`, { headers: A })).text()).toContain('diponly_idr');
+    expect(await (await fetch(`${base}/export/fills.csv?lane=vote`, { headers: A })).text()).not.toContain('diponly_idr');
   });
   it('/reality: behind auth, script-free, placeholder first and then the report', async () => {
     expect((await fetch(`${base}/reality`, { redirect: 'manual' })).status).toBe(303);

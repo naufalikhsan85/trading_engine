@@ -55,6 +55,8 @@ services:
       # PAPER-ONLY 4-hour lane (forward test of the research of 2026-12-18): own simulated account, never live
       PAPER_VOTE4H: "true"
       PAPER_VOTE4H_CAPITAL: "10000000"
+      PAPER_DIP: "true"
+      PAPER_DIP_CAPITAL: "10000000"
       # Live SHADOW mode (read-only): set both in .env to read the real Indodax account. View permission only,
       # never withdraw. This service only: the dashboard never gets the key.
       INDODAX_API_KEY: ${INDODAX_API_KEY:-}
