@@ -9,6 +9,8 @@ import { badge, coin, esc, num, shell, table, wib } from './ui.js';
  * the real book would have given that price for the size we trade, and for larger sizes.
  */
 export const REALITY_FILE = 'reality.json';
+/** One-line plain-text summary of the report, read by the housekeeping container for its daily digest. */
+export const REALITY_SUMMARY_FILE = 'reality-summary.txt';
 /** The slippage the paper account assumes on top of the best quote, per side (see config.ts). */
 export const ASSUMED_SLIP_BPS = 10;
 /** Trading fees the paper account charges (see LEGACY_FEES): buy 0.2111%, sell 0.4211%. */
@@ -179,6 +181,12 @@ export function writeReality(dir: string, r: RealityFile): void {
   const tmp = `${dir}/${REALITY_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(r));
   fs.renameSync(tmp, `${dir}/${REALITY_FILE}`);
+  const line = summaryLine(r);
+  if (line) {
+    const t2 = `${dir}/${REALITY_SUMMARY_FILE}.tmp`;
+    fs.writeFileSync(t2, line);
+    fs.renameSync(t2, `${dir}/${REALITY_SUMMARY_FILE}`);
+  }
 }
 
 const bps = (v: number): string => (Number.isFinite(v) ? `${v.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}` : '–');
@@ -204,6 +212,16 @@ export function verdictFor(r: RealityFile | null): Verdict | null {
 }
 
 const KEY_CSS = `.key{margin:10px 0 0;padding-left:20px;font-size:14px;max-width:72ch}.key li{margin:4px 0}`;
+
+/** Pure: the report in a few plain sentences on one line (no markup), or null without data. */
+export function summaryLine(r: RealityFile | null): string | null {
+  const v = verdictFor(r);
+  if (!r || !v) return null;
+  const worst = [...r.pairs].sort((a, b) => Math.max(b.sizes[0]!.buyP90, b.sizes[0]!.sellP90) - Math.max(a.sizes[0]!.buyP90, a.sizes[0]!.sellP90)).slice(0, 3);
+  const w = worst.map((p) => `${coin(p.pair)} ${bps(Math.max(p.sizes[0]!.buyP90, p.sizes[0]!.sellP90))} bps`).join(', ');
+  const big = r.pairs.filter((p) => Math.max(p.sizes[2]!.buyP90, p.sizes[2]!.sellP90) > 30).length;
+  return `${v.label}. ${v.text} Terukur ${r.pairs.length} koin. Kasus buruk terbesar di ukuran paper: ${w}. Pada ${idrShort(SIZES[2])}, ${big} dari ${r.pairs.length} koin punya kasus buruk di atas 30 bps.`;
+}
 
 export function renderReality(r: RealityFile | null, now: number): string {
   let body: string;

@@ -73,3 +73,33 @@ describe.skipIf(!hasSh)('housekeeping watch.sh', { timeout: 120_000 }, () => {
     expect(s.sent()).toBe('');
   });
 });
+
+describe.skipIf(!hasSh)('housekeeping digest.sh', { timeout: 120_000 }, () => {
+  const run = (summary: string | null, ageMin = 0) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hk-dg-'));
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'wget'), `#!/bin/sh\necho "$@" >> "${dir.replace(/\\/g, '/')}/wget.log"\n`, { mode: 0o755 });
+    const file = path.join(dir, 'reality-summary.txt');
+    if (summary !== null) {
+      fs.writeFileSync(file, summary);
+      const t = new Date(Date.now() - ageMin * 60_000);
+      fs.utimesSync(file, t, t);
+    }
+    const out = execFileSync('sh', [`${OPS}/digest.sh`], {
+      env: { ...process.env, PATH: `${bin.replace(/\\/g, '/')}:${process.env.PATH}`, OPS, SUMMARY: file.replace(/\\/g, '/'), ALERT_TELEGRAM_TOKEN: 'tok', ALERT_TELEGRAM_CHAT_ID: '42' },
+      encoding: 'utf8',
+    });
+    const sent = fs.existsSync(path.join(dir, 'wget.log')) ? fs.readFileSync(path.join(dir, 'wget.log'), 'utf8') : '';
+    return { out, sent };
+  };
+  it('sends the fresh summary', () => {
+    const r = run('Asumsi biaya cukup. Terukur 3 koin.');
+    expect(r.out).toContain('Biaya nyata: Asumsi biaya cukup');
+    expect(r.sent).toContain('Asumsi%20biaya%20cukup');
+  });
+  it('says so when the summary is missing or stale instead of staying silent', () => {
+    expect(run(null).out).toContain('belum tersedia');
+    expect(run('lama', 600).out).toContain('belum tersedia');
+  });
+});
