@@ -36,6 +36,8 @@ export interface VoteParams {
   fundingDays: number;
   surgeShortDays: number;
   surgeLongDays: number;
+  /** Dip lane: only enter when the close is at least this fraction below the highest close of the last 60 bars (0 = off). */
+  pullbackMin: number;
 }
 
 export const VOTE_DEFAULTS: VoteParams = {
@@ -54,6 +56,7 @@ export const VOTE_DEFAULTS: VoteParams = {
   fundingDays: 14,
   surgeShortDays: 7,
   surgeLongDays: 90,
+  pullbackMin: 0,
 };
 
 const DAY = 86_400_000;
@@ -197,6 +200,8 @@ export interface VoteRow {
   surge: number | null;
   crowded: boolean;
   surging: boolean;
+  /** close / highest close of the last 60 bars - 1 (<= 0). */
+  fromHigh60: number;
 }
 
 export interface VoteEntry {
@@ -303,6 +308,7 @@ export function decideVote(inp: VoteInput, params: Partial<VoteParams> = {}): Vo
       surge: Number.isFinite(sg) ? sg : null,
       crowded: crowded.has(sym),
       surging: surging.has(sym),
+      fromHigh60: s.close[j]! / Math.max(...s.close.slice(Math.max(0, j - 59), j + 1)) - 1,
     };
   });
 
@@ -336,6 +342,7 @@ export function decideVote(inp: VoteInput, params: Partial<VoteParams> = {}): Vo
   if (tradeable) {
     for (const row of universe.slice(0, p.topN)) {
       if (inp.held.has(row.symbol) || row.votes < p.minVotes || row.crowded || row.surging) continue;
+      if (p.pullbackMin > 0 && !(row.fromHigh60 <= -p.pullbackMin)) continue;
       if (!(row.atr > 0) || !(row.close > 0)) continue;
       const targetFrac = Math.min(p.riskPct / ((p.riskAtrMult * row.atr) / row.close), p.capPct);
       if (!(targetFrac >= p.minPosPct)) continue;

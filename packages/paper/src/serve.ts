@@ -199,8 +199,8 @@ export function startServer(o: ServeOptions): http.Server {
     const [url, query = ''] = (req.url ?? '/').split('?') as [string, string?];
     const qs = new URLSearchParams(query);
     // Pages: / (V2), /vote, /vote4h, /charts, /system. The fragment of a live page is /fragment?page=<id>.
-    const page = url === '/vote' ? 'vote' : url === '/vote4h' ? 'vote4h' : url === '/system' ? 'system' : url === '/fragment' ? (qs.get('page') ?? qs.get('lane') ?? 'v2') : 'v2';
-    const lane: Lane = page === 'vote4h' || qs.get('lane') === 'vote4h' ? 'vote4h' : page === 'vote' || qs.get('lane') === 'vote' ? 'vote' : 'v2';
+    const page = url === '/vote' ? 'vote' : url === '/vote4h' ? 'vote4h' : url === '/dip' ? 'dip' : url === '/system' ? 'system' : url === '/fragment' ? (qs.get('page') ?? qs.get('lane') ?? 'v2') : 'v2';
+    const lane: Lane = page === 'dip' || qs.get('lane') === 'dip' ? 'dip' : page === 'vote4h' || qs.get('lane') === 'vote4h' ? 'vote4h' : page === 'vote' || qs.get('lane') === 'vote' ? 'vote' : 'v2';
     if (url === '/healthz') {
       res.writeHead(200, base).end('ok');
       return;
@@ -314,7 +314,7 @@ export function startServer(o: ServeOptions): http.Server {
         res.writeHead(503, base).end('no state');
         return;
       }
-      res.writeHead(200, { ...base, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${lane === 'vote' ? 'vote' : lane === 'vote4h' ? 'vote4h' : 'paper'}-fills.csv"` }).end(fillsCsv(st));
+      res.writeHead(200, { ...base, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${lane === 'vote' ? 'vote' : lane === 'vote4h' ? 'vote4h' : lane === 'dip' ? 'dip' : 'paper'}-fills.csv"` }).end(fillsCsv(st));
       return;
     }
     if (req.method === 'GET' && url === '/charts') {
@@ -335,7 +335,7 @@ export function startServer(o: ServeOptions): http.Server {
       res.writeHead(302, { ...base, Location: '/vote' }).end();
       return;
     }
-    if (req.method !== 'GET' || (url !== '/' && url !== '/vote' && url !== '/vote4h' && url !== '/system' && url !== '/fragment')) {
+    if (req.method !== 'GET' || (url !== '/' && url !== '/vote' && url !== '/vote4h' && url !== '/dip' && url !== '/system' && url !== '/fragment')) {
       res.writeHead(404, base).end('Not found');
       return;
     }

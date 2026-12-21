@@ -87,6 +87,19 @@ describe('decideVote', () => {
     }
   });
 
+  it('dip lane: pullbackMin skips a coin at its 60-day high and takes one that pulled back, default is off', () => {
+    // pull: rises, then dips ~8% in the last 3 bars but keeps >=3 votes on the long-term uptrend; peak: at its high.
+    const pull = (i: number) => (i < 297 ? 100 * 1.01 ** i : 100 * 1.01 ** 296 * 0.973 ** (i - 296));
+    const inp = { bars: market(up(1.003), { peak_idr: { f: up(1.01), vol: 1e7 }, pull_idr: { f: pull, vol: 1e6 } }), benchmark: 'btc_idr', windowStart, held: new Map() };
+    const off = decideVote(inp, { minVotes: 0 });
+    const on = decideVote(inp, { minVotes: 0, pullbackMin: 0.05 });
+    const rows = new Map(on.universe.map((r) => [r.symbol, r]));
+    expect(rows.get('peak_idr')!.fromHigh60).toBeCloseTo(0);
+    expect(rows.get('pull_idr')!.fromHigh60).toBeLessThan(-0.05);
+    expect(off.entries.map((e) => e.symbol)).toContain('peak_idr');
+    expect(on.entries.map((e) => e.symbol)).not.toContain('peak_idr');
+    expect(on.entries.map((e) => e.symbol)).toContain('pull_idr');
+  });
   it('ranks only the topN by turnover for entries and needs enough history', () => {
     const alts: Record<string, { f: (i: number) => number; vol: number; n?: number }> = {};
     for (let k = 0; k < 12; k++) alts[`a${k}_idr`] = { f: up(1.01), vol: 1e6 * (12 - k) };
@@ -161,6 +174,7 @@ describe('decideVote', () => {
   });
 
   it('defaults are the researched configuration', () => {
+    expect(VOTE_DEFAULTS.pullbackMin).toBe(0);
     expect(VOTE_DEFAULTS).toMatchObject({ topN: 10, minVotes: 3, trailAtrMult: 3, maxHoldBars: 60, riskPct: 0.003, capPct: 0.05, slots: 10 });
   });
 });

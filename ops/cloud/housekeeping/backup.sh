@@ -12,7 +12,7 @@ pg_restore -l "$D/db-$ts.dump.tmp" > /dev/null || fail "berkas cadangan tidak te
 mv "$D/db-$ts.dump.tmp" "$D/db-$ts.dump"
 
 files=""
-for f in paper-state.json vote-state.json vote4h-state.json; do [ -f "$DATA/$f" ] && files="$files $f"; done
+for f in paper-state.json vote-state.json vote4h-state.json dip-state.json; do [ -f "$DATA/$f" ] && files="$files $f"; done
 # shellcheck disable=SC2086
 [ -n "$files" ] && tar czf "$D/state-$ts.tgz" -C "$DATA" $files
 

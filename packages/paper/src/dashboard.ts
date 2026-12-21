@@ -29,7 +29,7 @@ export interface LiveInfo {
 }
 
 /** Which paper account a page shows: the V2 momentum account or the momentum-vote account. */
-export type Lane = 'v2' | 'vote' | 'vote4h';
+export type Lane = 'v2' | 'vote' | 'vote4h' | 'dip';
 export const LANES: Record<Lane, { name: string; about: string; file: string; decideAt: string; maxPositions: number; csv: string }> = {
   v2: {
     name: 'Strategi V2',
@@ -46,6 +46,14 @@ export const LANES: Record<Lane, { name: string; about: string; file: string; de
     decideAt: '00:45',
     maxPositions: 10,
     csv: '/export/fills.csv?lane=vote',
+  },
+  dip: {
+    name: 'Beli turun',
+    about: 'Eksperimen paper: strategi Vote yang sama, tetapi hanya membeli koin yang sudah turun minimal 5% dari harga tertinggi 60 hari (tidak mengejar koin yang sudah naik jauh). Akun simulasi sendiri, dibandingkan dengan Strategi Vote.',
+    file: 'dip-state.json',
+    decideAt: '00:55',
+    maxPositions: 10,
+    csv: '/export/fills.csv?lane=dip',
   },
   vote4h: {
     name: 'Uji 4 jam',
@@ -147,7 +155,7 @@ const ACTION: Record<string, string> = { buy: 'Beli', sell: 'Jual', buy_rejected
 /** The page body (what the live page refreshes in place). */
 export function renderBody(st: PaperState, now: number, live?: LiveInfo, lane: Lane = 'v2'): string {
   const L = LANES[lane];
-  const isVote = lane === 'vote' || lane === 'vote4h';
+  const isVote = lane === 'vote' || lane === 'vote4h' || lane === 'dip';
   const is4h = lane === 'vote4h';
   const reports = st.reports;
   const last: TickReport | undefined = reports[reports.length - 1];
