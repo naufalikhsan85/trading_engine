@@ -35,6 +35,7 @@ services:
       MARKETDATA_TRENDING: "true"
       # every 4 h: 4h candles of the 40 most liquid IDR pairs, for the paper-only 4-hour lane
       MARKETDATA_WIDE_4H: "true"
+      MARKETDATA_WIDE_BOOKS: "true"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

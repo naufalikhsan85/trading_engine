@@ -17,6 +17,7 @@ import { IndodaxPollSource } from './indodax/pollSource.js';
 import { IndodaxRest } from './indodax/rest.js';
 import { loadSeriesBounds, runBackfill, type BackfillJob } from './backfillRunner.js';
 import { loadFundingLatest, runWideDaily, wideDailyDue } from './wideDaily.js';
+import { runWideBooks } from './wideBooks.js';
 import { runWide4h, topIdrByTurnover, wide4hDue } from './wide4h.js';
 import { runTrendingOnce } from './trending.js';
 
@@ -222,6 +223,26 @@ async function main(): Promise<void> {
     };
     setTimeout(() => void wide4(), 5 * 60_000);
     timers.push(setInterval(() => void wide4(), 5 * 60_000));
+  }
+
+  if (cfg.wideBooks && useIndodax) {
+    // One order book every 5 minutes for the top IDR pairs that are not in the focus list (those already get one every 15 s).
+    let runningB = false;
+    const wideBooks = async () => {
+      if (runningB || stopped) return;
+      runningB = true;
+      try {
+        const symbols = (await topIdrByTurnover(db, Date.now())).filter((s) => !focus.has(s));
+        const r = await runWideBooks({ indodax: indRest, sink: writer, log, shouldStop: () => stopped }, symbols);
+        log.info(r, 'wide books pass done');
+      } catch (err) {
+        log.error({ err }, 'wide books pass failed');
+      } finally {
+        runningB = false;
+      }
+    };
+    setTimeout(() => void wideBooks(), 4 * 60_000);
+    timers.push(setInterval(() => void wideBooks(), 5 * 60_000));
   }
 
   if (cfg.trending) {
