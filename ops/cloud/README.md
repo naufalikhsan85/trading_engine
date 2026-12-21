@@ -63,6 +63,9 @@ Renewal is automatic. The raw IP URL then stops matching the certificate (use th
 ## Alerts and backups (`housekeeping` service)
 
 One small container (the same `postgres:16-alpine` image as the database, scripts in `ops/cloud/housekeeping/`):
+- **Daily summary of the "Biaya nyata" report** (after 02:00 UTC = 09:00 WIB): one line with the verdict (is the paper
+  account's assumed slippage enough?), sent like an alert (log, plus Telegram when configured). Source: `reality-summary.txt`,
+  rewritten hourly by the paper program.
 - **Health pass every 5 minutes**: the paper program stopped reporting (15 min), a lane's last decision failed, the
   database is unreachable, no new Indodax candles for 3 hours (collector stopped), disk over 85%, no database backup in
   30 hours. A problem is announced when it is still there on the next pass (no noise around a deploy restart), and its

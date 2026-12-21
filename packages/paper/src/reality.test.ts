@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASSUMED_SLIP_BPS, pairReality, quantile, renderReality, verdictFor, walkBook, type BookSnap, type Level, type RealityFile } from './reality.js';
+import { ASSUMED_SLIP_BPS, pairReality, quantile, renderReality, summaryLine, verdictFor, walkBook, type BookSnap, type Level, type RealityFile } from './reality.js';
 
 describe('walkBook', () => {
   const asks: Level[] = [[100, 10], [101, 10], [110, 100]];
@@ -74,5 +74,17 @@ describe('verdict and page', () => {
     expect(html).toContain('aria-current="page">Biaya nyata');
     expect(html).toContain('bps');
     expect(html).not.toContain('<script');
+  });
+});
+
+describe('summaryLine', () => {
+  it('is null without data and one plain line with data', () => {
+    expect(summaryLine(null)).toBeNull();
+    const deep = pairReality('deep_idr', Array.from({ length: 30 }, () => ({ bids: [[99, 1e6], [98, 1e6]] as Level[], asks: [[100, 1e6], [101, 1e6]] as Level[] })));
+    const line = summaryLine(file([deep]))!;
+    expect(line).not.toContain('\n');
+    expect(line).not.toContain('<');
+    expect(line).toContain('DEEP');
+    expect(line).toContain('Terukur 1 koin');
   });
 });
