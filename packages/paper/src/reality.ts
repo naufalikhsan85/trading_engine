@@ -143,7 +143,7 @@ export interface RealityFile {
   skipped: number;
 }
 
-/** Reads a day of stored books (sampled: the first seconds of every 5-minute window) and measures each pair. */
+/** Reads a day of stored books (sampled: one per 5-minute window) and measures each pair. */
 export async function buildReality(url: string, now: number): Promise<RealityFile> {
   const pool = new pg.Pool({ connectionString: url, max: 1, options: '-c default_transaction_read_only=on' });
   try {
@@ -156,9 +156,11 @@ export async function buildReality(url: string, now: number): Promise<RealityFil
     let skipped = 0;
     for (const { symbol } of syms.rows.slice(0, MAX_PAIRS * 2)) {
       const rows = await pool.query<{ bids: [string, string][]; asks: [string, string][] }>(
-        `select bids, asks from md_orderbook_snapshots
-         where exchange = 'indodax' and symbol = $1 and ts >= $2 and ts < $3 and mod(ts / 1000, 300) < 15
-         order by ts limit 400`,
+        `select bids, asks from (
+           select distinct on (ts / 300000) ts, bids, asks from md_orderbook_snapshots
+           where exchange = 'indodax' and symbol = $1 and ts >= $2 and ts < $3
+           order by ts / 300000, ts
+         ) s order by ts limit 400`,
         [symbol, from, now],
       );
       const lv = (r: [string, string][]): Level[] => r.map(([p, q]) => [Number(p), Number(q)] as Level);
