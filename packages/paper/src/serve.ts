@@ -318,9 +318,11 @@ export function startServer(o: ServeOptions): http.Server {
       return;
     }
     if (req.method === 'GET' && url === '/charts') {
-      // Static page (no script): candles + signals of the momentum-vote lane, data written by the daemon.
-      const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
-      const page = renderChartsPage(readJson<VoteCharts>(`${o.dataDir}/vote-charts.json`), loadState(`${o.dataDir}/${LANES.vote.file}`), now, readJson<TrendingFile>(`${o.dataDir}/${TRENDING_FILE}`));
+      // Candles + signals of the momentum-vote lane, data written by the daemon. One small nonce'd script adds the crosshair,
+      // tooltip and filter; it has no network access (connect-src not granted) and the page reads fine without it.
+      const nonce = crypto.randomBytes(16).toString('base64');
+      const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+      const page = renderChartsPage(readJson<VoteCharts>(`${o.dataDir}/vote-charts.json`), loadState(`${o.dataDir}/${LANES.vote.file}`), now, readJson<TrendingFile>(`${o.dataDir}/${TRENDING_FILE}`), nonce);
       res.writeHead(200, { ...base, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp }).end(page);
       return;
     }

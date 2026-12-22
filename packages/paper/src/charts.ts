@@ -190,7 +190,25 @@ const VH = 12;
 const H = VY + VH + 22;
 
 /** One SVG candlestick chart. Pure string building; tooltips use native <title> (no script). */
-export function svgCandles(p: ChartSeries, regime: VoteCharts['regime'], fills: readonly Fill[]): string {
+/** The last `n` bars of a series (all of it when it is not longer). */
+function tail(p: ChartSeries, n: number): ChartSeries {
+  const k = p.t.length - n;
+  if (k <= 0) return p;
+  return {
+    ...p,
+    t: p.t.slice(k),
+    o: p.o.slice(k),
+    h: p.h.slice(k),
+    l: p.l.slice(k),
+    c: p.c.slice(k),
+    votes: p.votes.slice(k),
+    lines: Object.fromEntries(Object.entries(p.lines).map(([a, v]) => [a, v.slice(k)])),
+    trail: p.trail ? p.trail.slice(k) : null,
+  };
+}
+
+export function svgCandles(p0: ChartSeries, regime: VoteCharts['regime'], fills: readonly Fill[], lastN?: number): string {
+  const p = lastN ? tail(p0, lastN) : p0;
   const n = p.t.length;
   if (n === 0) return '';
   const step = (W - PL - PR) / n;
@@ -295,7 +313,7 @@ export function svgCandles(p: ChartSeries, regime: VoteCharts['regime'], fills: 
   }
   const last = p.c[n - 1]!;
   const label = `Candle harian ${pairName(p.symbol)}, ${n} hari sampai ${day(p.t[n - 1]!)}, penutupan terakhir ${full(last)}, ${p.votes[n - 1] ?? 0} dari 6 sinyal momentum`;
-  return `<svg class="cs" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`;
+  return `<svg class="cs" viewBox="0 0 ${W} ${H}" data-lo="${lo}" data-hi="${hi}" data-pt="${PT}" data-ph="${PH}" data-pl="${PL}" data-pr="${PR}" role="img" aria-label="${esc(label)}" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`;
 }
 
 const CHART_CSS = `
@@ -313,12 +331,41 @@ const CHART_CSS = `
 .key .m50{height:0;border-top:2px solid #c98200;border-radius:0}.key .m200{height:0;border-top:2px solid #7c5ce0;border-radius:0}
 .jump{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:14px}
 .ch h2{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ch .lede{margin-bottom:4px}
+/* range switch (radio + label, works without script) */
+.rg{position:absolute;opacity:0;width:1px;height:1px}.rng{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0;position:relative}.rng .rv{flex-basis:100%;min-width:0}
+.rng label{padding:4px 12px;border:1px solid var(--rule);border-radius:999px;font-size:13px;cursor:pointer;color:var(--pencil);background:var(--sheet)}
+.rg:checked+label{background:var(--accent);border-color:var(--accent);color:var(--sheet)}.rg:focus-visible+label{outline:2px solid var(--accent);outline-offset:2px}
+.rv{display:none}.r1:checked~.v1,.r2:checked~.v2,.r3:checked~.v3{display:block}
+.cs .xh{stroke:var(--pencil);stroke-width:1;stroke-dasharray:4 3;pointer-events:none}.cs .xl{font:12px var(--font);fill:var(--ink);paint-order:stroke;stroke:var(--sheet);stroke-width:4px;pointer-events:none}
+.tip{position:fixed;z-index:30;max-width:min(330px,90vw);background:var(--ink);color:var(--sheet);padding:8px 10px;border-radius:6px;font:13px/1.45 var(--font);white-space:pre-line;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.28)}.tip[hidden]{display:none}
+.flt{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}.flt button{padding:6px 14px;border:1px solid var(--rule);border-radius:999px;background:var(--sheet);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.flt button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--sheet)}.flt button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ch[hidden]{display:none}
 /* phones: keep labels readable with a minimum chart width; the RTL scroll box opens at the newest candles */
 @media(max-width:700px){.cwrap{overflow-x:auto;direction:rtl}.cwrap .cs{min-width:760px;direction:ltr}}
 `;
 
 /** Full page: legend, summary table and one chart per pair. Static (no script); the data changes once a day. */
-export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, now: number, trend: TrendingFile | null = null): string {
+/** Progressive enhancement: crosshair + tooltip on hover or tap, and a filter of the charts. Needs a nonce'd script. */
+export const CHART_SCRIPT = "(function(){\nvar NS='http://www.w3.org/2000/svg',tip=document.createElement('div');tip.className='tip';tip.hidden=true;document.body.appendChild(tip);\nfunction el(n,c){var e=document.createElementNS(NS,n);e.setAttribute('class',c);e.style.display='none';return e}\nfunction f(x,d){return x.toLocaleString('id-ID',{minimumFractionDigits:d,maximumFractionDigits:d})}\nfunction fp(v){var a=Math.abs(v);if(a>=1e9)return f(v/1e9,a>=1e10?1:2)+' M';if(a>=1e6)return f(v/1e6,a>=1e7?1:2)+' jt';if(a>=1e4)return f(v/1e3,1)+' rb';if(a>=100)return Math.round(v).toLocaleString('id-ID');return Number(v.toPrecision(3)).toLocaleString('id-ID',{maximumFractionDigits:8})}\nfunction init(svg){\n var W=svg.viewBox.baseVal.width,H=svg.viewBox.baseVal.height,d=svg.dataset,lo=+d.lo,hi=+d.hi,pt=+d.pt,ph=+d.ph,pl=+d.pl,pr=+d.pr;\n svg.querySelectorAll('.hov,.mb,.ms').forEach(function(n){var t=n.querySelector('title');if(t){n.setAttribute('data-tip',t.textContent);t.remove()}});\n var vl=el('line','xh'),hl=el('line','xh'),lb=el('text','xl');\n hl.setAttribute('x1',pl);hl.setAttribute('x2',W-pr);lb.setAttribute('x',W-pr+6);\n svg.appendChild(vl);svg.appendChild(hl);svg.appendChild(lb);\n function hide(){tip.hidden=true;vl.style.display=hl.style.display=lb.style.display='none'}\n function move(e){\n  var r=svg.getBoundingClientRect(),y=(e.clientY-r.top)*(H/r.height),t=e.target,s=t.getAttribute&&t.getAttribute('data-tip');\n  if(!s){hide();return}\n  if(t.classList.contains('hov')){var x=+t.getAttribute('x')+(+t.getAttribute('width'))/2;vl.setAttribute('x1',x);vl.setAttribute('x2',x);vl.setAttribute('y1',pt);vl.setAttribute('y2',pt+ph);vl.style.display=''}\n  if(y>=pt&&y<=pt+ph){hl.setAttribute('y1',y);hl.setAttribute('y2',y);hl.style.display='';lb.setAttribute('y',y+4);lb.textContent=fp(lo+(pt+ph-y)/ph*(hi-lo));lb.style.display=''}else{hl.style.display=lb.style.display='none'}\n  tip.textContent=s;tip.hidden=false;\n  var w=tip.offsetWidth,h=tip.offsetHeight,px=e.clientX+14,py=e.clientY+14;\n  if(px+w>innerWidth-6)px=Math.max(6,e.clientX-w-14);if(py+h>innerHeight-6)py=Math.max(6,e.clientY-h-14);\n  tip.style.left=px+'px';tip.style.top=py+'px'}\n svg.addEventListener('pointermove',move);svg.addEventListener('pointerdown',move);\n svg.addEventListener('pointerleave',hide);svg.addEventListener('pointercancel',hide)}\ndocument.querySelectorAll('svg.cs').forEach(init);\nvar secs=[].slice.call(document.querySelectorAll('section.ch'));\nif(secs.length>1){\n var bar=document.createElement('div');bar.className='flt';bar.setAttribute('role','group');bar.setAttribute('aria-label','Filter grafik');\n [['Semua','all'],['Sinyal 3 ke atas','sig'],['Dipegang','held']].forEach(function(f,i){\n  var b=document.createElement('button');b.type='button';b.textContent=f[0];b.setAttribute('aria-pressed',i===0?'true':'false');\n  b.onclick=function(){bar.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});\n   secs.forEach(function(s){s.hidden=!(f[1]==='all'||(f[1]==='sig'&&+s.dataset.votes>=3)||(f[1]==='held'&&s.dataset.held==='1'))})};\n  bar.appendChild(b)});\n secs[0].parentNode.insertBefore(bar,secs[0])}\n})();";
+
+const RANGES: readonly number[] = [30, 60];
+
+/** One pair's chart, with a 30 / 60 days / all switch (radio buttons: no script needed). */
+function chartBlock(p: ChartSeries, regime: VoteCharts['regime'], fills: readonly Fill[]): string {
+  const n = p.t.length;
+  const opts = [...RANGES.filter((r) => r < n), n];
+  if (opts.length === 1) return `<div class="cwrap">${svgCandles(p, regime, fills)}</div>`;
+  const id = (k: number): string => `r-${esc(p.symbol)}-${k}`;
+  const radios = opts
+    .map((k, i) => `<input class="rg r${i + 1}" type="radio" name="r-${esc(p.symbol)}" id="${id(i)}"${i === opts.length - 1 ? ' checked' : ''}><label for="${id(i)}">${k === n ? `Semua (${n} hari)` : `${k} hari`}</label>`)
+    .join('');
+  const views = opts.map((k, i) => `<div class="cwrap rv v${i + 1}">${svgCandles(p, regime, fills, k)}</div>`).join('');
+  // The radios must be siblings of the views: the CSS picks the visible view with `:checked ~ .vN`.
+  return `<div class="rng" role="radiogroup" aria-label="Rentang waktu">${radios}${views}</div>`;
+}
+
+export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, now: number, trend: TrendingFile | null = null, nonce?: string): string {
   const rep = lastVoteReport(st);
   const fills = st ? buildFills(st).fills : [];
   let body: string;
@@ -339,7 +386,7 @@ export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, no
     const held = Object.keys(st?.stops ?? {}).length;
     const headline = held > 0 ? `${held} koin dipegang` : bench?.s.kind === 'good' ? 'Tren BTC naik, boleh membeli' : 'Tren BTC turun, belum membeli';
     const charts = st2
-      .map(({ p, s }) => `<section class="ch" id="${esc(p.symbol)}"><h2>${esc(pairName(p.symbol))} ${badge(s.label, s.kind)}</h2><p class="lede">${esc(s.detail)}</p><div class="cwrap">${svgCandles(p, c.regime, fills)}</div></section>`)
+      .map(({ p, s }) => `<section class="ch" id="${esc(p.symbol)}" data-votes="${p.votes[p.votes.length - 1] ?? 0}" data-held="${p.role === 'held' ? 1 : 0}"><h2>${esc(pairName(p.symbol))} ${badge(s.label, s.kind)}</h2><p class="lede">${esc(s.detail)}</p>${chartBlock(p, c.regime, fills)}</section>`)
       .join('');
     body = `<section class="hero"><p class="state ${held > 0 || bench?.s.kind === 'good' ? 'in' : 'warn'}">${esc(headline)}</p>
 <p class="why">Sinyal Strategi Vote pada penutupan ${esc(day(c.asOf))}: ${setups} dari ${liquid.length} koin likuid punya minimal 3 dari 6 sinyal momentum.</p>
@@ -352,11 +399,11 @@ export function renderChartsPage(c: VoteCharts | null, st: PaperState | null, no
 <li><i class="tr"></i>Batas jual (trailing stop) posisi yang dipegang</li>
 <li><i class="m20"></i>Rata-rata 20 hari, <i class="bb"></i>pita Bollinger atas</li>
 <li><i class="m50"></i>BTC rata-rata 50 hari, <i class="m200"></i>200 hari</li>
-</ul><p class="note">Di komputer, arahkan kursor ke candle untuk melihat harganya. Di HP, geser grafik ke kiri untuk melihat hari-hari sebelumnya.</p>
+</ul><p class="note">Arahkan kursor ke grafik (atau sentuh di HP) untuk garis bidik, harga, dan sinyal tiap hari. Pilih 30 hari, 60 hari, atau semua di atas tiap grafik; di HP, geser grafik ke kiri untuk melihat hari-hari sebelumnya.</p>
 <nav class="jump" aria-label="Lompat ke grafik">${c.pairs.map((p) => `<a href="#${esc(p.symbol)}">${esc(pairName(p.symbol))}</a>`).join('')}</nav></section>
 ${charts}`;
   }
   body += renderTrending(trend, watchedPairs(c));
   body += `<footer>Grafik Strategi Vote: ${c ? `dibuat ${esc(wib(c.builtAt))}` : 'belum dibuat'}. Halaman dibuat ${esc(wib(now))}.</footer>`;
-  return shell({ title: 'Grafik', page: 'charts', body, extraCss: CHART_CSS });
+  return shell({ title: 'Grafik', page: 'charts', body, extraCss: CHART_CSS, ...(nonce ? { nonce, script: CHART_SCRIPT } : {}) });
 }
