@@ -1,7 +1,7 @@
 import { price } from './ui.js';
 import { describe, expect, it } from 'vitest';
 import { decideVote, type VoteBar } from '@algo/strategy';
-import { buildVoteCharts, fmtPrice, pairStatus, renderChartsPage, svgCandles } from './charts.js';
+import { CHART_SCRIPT, buildVoteCharts, fmtPrice, pairStatus, renderChartsPage, svgCandles } from './charts.js';
 import type { PaperState, TickReport } from './state.js';
 
 const DAY = 86_400_000;
@@ -128,7 +128,36 @@ describe('rendering', () => {
     expect(svg).toContain(price(h[60]!)); // the tooltip keeps the real high
   });
 
-  it('page: summary table, one chart per pair, spot-only wording, no script', () => {
+  it('interactive: range switch (30 / 60 / all) without script, zoom keeps the scale, scale data for the crosshair', () => {
+    const all = svgCandles(c.pairs[1]!, c.regime, []);
+    const z30 = svgCandles(c.pairs[1]!, c.regime, [], 30);
+    expect(all).toContain('data-lo="');
+    expect(all).toMatch(/data-pt="10" data-ph="250"/);
+    expect((z30.match(/class="hov"/g) ?? []).length).toBe(30);
+    expect((all.match(/class="hov"/g) ?? []).length).toBe(120);
+    expect(svgCandles(c.pairs[1]!, c.regime, [], 500)).toBe(all); // longer than the data = all of it
+    const html = renderChartsPage(c, st, T0 + n * DAY);
+    expect(html).toContain('id="r-aaa_idr-0"');
+    expect(html).toContain('30 hari');
+    expect(html).toContain('60 hari');
+    expect(html).toContain('Semua (120 hari)');
+    expect(html).toMatch(/<input class="rg r3" type="radio" name="r-aaa_idr" id="r-aaa_idr-2" checked>/);
+    expect(html).toContain('data-votes="');
+    // radios and views must be siblings, or `:checked ~ .vN` never shows a chart
+    const block = html.slice(html.indexOf('class="rng"'), html.indexOf('</section>', html.indexOf('class="rng"')));
+    expect(block).not.toContain('rngbar');
+    expect(block.indexOf('class="rg r1"')).toBeLessThan(block.indexOf('class="cwrap rv v1"'));
+    expect(block.match(/<input /g)).toHaveLength(3);
+    expect(block.match(/class="cwrap rv v\d"/g)).toHaveLength(3);
+  });
+
+  it('script: only with a nonce, parses, has no network or storage access and no dynamic code', () => {
+    expect(renderChartsPage(c, st, T0 + n * DAY, null, 'abc123')).toContain('<script nonce="abc123">');
+    expect(() => new Function(CHART_SCRIPT)).not.toThrow();
+    expect(CHART_SCRIPT).not.toMatch(/fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|document\.cookie|eval\(|innerHTML|new Function/);
+  });
+
+  it('page: summary table, one chart per pair, spot-only wording, no script without a nonce', () => {
     const html = renderChartsPage(c, st, T0 + n * DAY);
     expect(html).toContain('id="btc_idr"');
     expect(html).toContain('id="aaa_idr"');

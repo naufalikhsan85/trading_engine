@@ -192,17 +192,19 @@ describe('second lane', () => {
     fs.writeFileSync(path.join(dir, 'reality.json'), JSON.stringify({ version: 1, at: 1, from: 0, to: 1, skipped: 0, pairs: [{ pair: 'realonly_idr', samples: 50, spreadMedBps: 20, sizes: [sz(500000), sz(2500000), sz(10000000)] }] }));
     expect(await (await fetch(`${base}/reality`, { headers: A })).text()).toContain('REALONLY');
   });
-  it('/charts: behind auth, script-free CSP, placeholder until the daemon wrote the data, then one chart per pair', async () => {
+  it('/charts: behind auth, nonce-only script CSP (no network), placeholder until the daemon wrote the data, then one chart per pair', async () => {
     expect((await fetch(`${base}/charts`, { redirect: 'manual' })).status).toBe(303);
     const r0 = await fetch(`${base}/charts`, { headers: A });
     expect(r0.status).toBe(200);
-    expect(r0.headers.get('content-security-policy')).not.toContain('script-src');
+    expect(r0.headers.get('content-security-policy')).toMatch(/script-src 'nonce-[^']+'/);
+    expect(r0.headers.get('content-security-policy')).not.toContain('connect-src');
     expect(await r0.text()).toContain('Grafik belum tersedia');
     const t = Date.UTC(2026, 11, 1);
     const pair = (symbol: string, role: string) => ({ symbol, role, t: [t, t + 86_400_000], o: [10, 11], h: [12, 12], l: [9, 10], c: [11, 11.5], votes: [2, 3], lines: {}, trail: null });
     fs.writeFileSync(path.join(dir, 'vote-charts.json'), JSON.stringify({ version: 1, builtAt: t, asOf: t + 86_400_000, regime: [], pairs: [pair('btc_idr', 'benchmark'), pair('voteonly_idr', 'universe')] }));
     const html = await (await fetch(`${base}/charts`, { headers: A })).text();
     expect(html.match(/<svg class="cs"/g)).toHaveLength(2);
+    expect(html).toMatch(/<script nonce="[^"]+">/);
     expect(html).toContain('VOTEONLY');
     expect(html).toContain('aria-current="page">Grafik');
   });
